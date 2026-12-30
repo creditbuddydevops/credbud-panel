@@ -121,13 +121,11 @@ export default function ErrorsListPage() {
                       filteredIssues.length > 0
                     }
                     onChange={(e) => {
-                      if (e.target.value) {
-                        setSelectedIds(
-                          selectedIds.length === filteredIssues.length
-                            ? []
-                            : filteredIssues.map((i: any) => i.id)
-                        );
-                      }
+                      setSelectedIds(
+                        e.target.checked
+                          ? filteredIssues.map((i: any) => i.id)
+                          : []
+                      );
                     }}
                     className="rounded border-border"
                   />
@@ -141,70 +139,92 @@ export default function ErrorsListPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {filteredIssues.map((iss: any) => (
-                <tr
-                  key={iss.id}
-                  className="hover:bg-surface-elevated/50 transition-colors group"
-                >
-                  <td className="py-3.5 px-4">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.includes(iss.id)}
-                      onChange={(e) => {
-                        setSelectedIds(
-                          e.target.checked
-                            ? [...selectedIds, iss.id]
-                            : selectedIds.filter((id) => id !== iss.id)
-                        );
-                      }}
-                      className="rounded border-border"
-                    />
-                  </td>
-                  <td className="py-3.5 px-4 max-w-md">
-                    <Link
-                      href={`/errors/${iss.fingerprint}`}
-                      className="block hover:underline"
-                    >
-                      <div className="font-semibold text-text-primary text-xs font-mono truncate">
-                        {iss.exceptionClass}
-                      </div>
-                      <p className="text-text-muted text-[11px] font-mono truncate mt-0.5">
-                        {iss.title}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1.5 text-[10px] text-text-muted">
-                        <span className="font-mono bg-surface-elevated px-1.5 py-0.5 rounded border border-border">
-                          {iss.fingerprint.slice(0, 8)}
-                        </span>
-                        <span>Versions: {iss.versions.join(", ")}</span>
-                      </div>
-                    </Link>
-                  </td>
-                  <td className="py-3.5 px-4">
-                    <StatusBadge status={iss.status} />
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono font-semibold text-text-primary">
-                    {iss.occurrences}
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-mono text-text-muted">
-                    {iss.usersAffected}
-                  </td>
-                  <td className="py-3.5 px-4 text-text-muted">
-                    {formatRelativeTime(iss.lastSeen)}
-                  </td>
-                  <td className="py-3.5 px-4">
-                    {iss.assignee ? (
-                      <span className="inline-flex items-center gap-1.5 text-xs text-text-primary">
-                        <span className="w-5 h-5 rounded-full bg-primary/20 text-primary font-bold text-[10px] flex items-center justify-center">
-                          {iss.assignee.name[0]}
-                        </span>
-                        <span>{iss.assignee.name.split(" ")[0]}</span>
-                      </span>
-                    ) : (
-                      <span className="text-text-muted/60 text-xs">—</span>
-                    )}
+              {isLoading ? (
+                <tr>
+                  <td colSpan={7} className="py-8 px-4 text-center text-text-muted">
+                    Loading crash reports...
                   </td>
                 </tr>
-              ))}
+              ) : filteredIssues.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-8 px-4 text-center text-text-muted">
+                    No issues match the current filters.
+                  </td>
+                </tr>
+              ) : (
+                filteredIssues.map((iss: any) => {
+                  const versions: string[] = Array.isArray(iss.versions)
+                    ? iss.versions
+                    : Array.isArray(iss.appVersions)
+                    ? iss.appVersions
+                    : [];
+                  const fp = String(iss.fingerprint || iss.id || "");
+                  return (
+                    <tr
+                      key={iss.id}
+                      className="hover:bg-surface-elevated/50 transition-colors group"
+                    >
+                      <td className="py-3.5 px-4">
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(iss.id)}
+                          onChange={(e) => {
+                            setSelectedIds(
+                              e.target.checked
+                                ? [...selectedIds, iss.id]
+                                : selectedIds.filter((id) => id !== iss.id)
+                            );
+                          }}
+                          className="rounded border-border"
+                        />
+                      </td>
+                      <td className="py-3.5 px-4 max-w-md">
+                        <Link
+                          href={`/errors/${fp}`}
+                          className="block hover:underline"
+                        >
+                          <div className="font-semibold text-text-primary text-xs font-mono truncate">
+                            {iss.exceptionClass || iss.exception || "Exception"}
+                          </div>
+                          <p className="text-text-muted text-[11px] font-mono truncate mt-0.5">
+                            {iss.title}
+                          </p>
+                          <div className="flex items-center gap-2 mt-1.5 text-[10px] text-text-muted">
+                            <span className="font-mono bg-surface-elevated px-1.5 py-0.5 rounded border border-border">
+                              {fp.slice(0, 8)}
+                            </span>
+                            <span>Versions: {versions.length ? versions.join(", ") : "—"}</span>
+                          </div>
+                        </Link>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <StatusBadge status={iss.status} />
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-semibold text-text-primary">
+                        {iss.occurrences ?? iss.count ?? 0}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono text-text-muted">
+                        {iss.usersAffected ?? 0}
+                      </td>
+                      <td className="py-3.5 px-4 text-text-muted">
+                        {formatRelativeTime(iss.lastSeen)}
+                      </td>
+                      <td className="py-3.5 px-4">
+                        {iss.assignee ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs text-text-primary">
+                            <span className="w-5 h-5 rounded-full bg-primary/20 text-primary font-bold text-[10px] flex items-center justify-center">
+                              {iss.assignee.name[0]}
+                            </span>
+                            <span>{iss.assignee.name.split(" ")[0]}</span>
+                          </span>
+                        ) : (
+                          <span className="text-text-muted/60 text-xs">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>

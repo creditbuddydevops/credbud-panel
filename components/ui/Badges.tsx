@@ -20,21 +20,22 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 }
 
 export function StatusBadge({ status }: { status: IssueStatus | string }) {
+  const normalized = String(status || "").toLowerCase();
   let color = "bg-text-muted/15 text-text-muted border-text-muted/30";
-  if (status === "Unresolved" || status === "failing") {
+  if (normalized === "unresolved" || normalized === "regressed" || normalized === "failing") {
     color = "bg-danger/15 text-danger border-danger/30";
-  } else if (status === "Investigating" || status === "degraded") {
+  } else if (normalized === "investigating" || normalized === "degraded") {
     color = "bg-warning/15 text-warning border-warning/30";
-  } else if (status === "Resolved" || status === "healthy" || status === "active") {
+  } else if (normalized === "resolved" || normalized === "healthy" || normalized === "active") {
     color = "bg-success/15 text-success border-success/30";
-  } else if (status === "Ignored") {
+  } else if (normalized === "ignored") {
     color = "bg-text-muted/15 text-text-muted border-text-muted/30";
   }
 
   return (
     <span
       className={cn(
-        "inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border",
+        "inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border capitalize",
         color
       )}
     >

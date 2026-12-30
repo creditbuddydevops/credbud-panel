@@ -71,22 +71,53 @@ export function ImageCropperModal({
   const [uploading, setUploading] = useState(false);
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onCancelRef = useRef(onCancel);
+  onCancelRef.current = onCancel;
 
   const preset = CROP_PRESETS.find((p) => p.id === presetId) || CROP_PRESETS[1];
 
   useEffect(() => {
+    let active = true;
+    let loaded = false;
+    let revoked = false;
     const objectUrl = URL.createObjectURL(file);
+    const revoke = () => {
+      if (!revoked) {
+        revoked = true;
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+
+    setImgEl(null);
     const img = new Image();
     img.onload = () => {
+      loaded = true;
+      if (!active) {
+        revoke();
+        return;
+      }
       setImgEl(img);
     };
     img.onerror = () => {
+      loaded = true;
+      revoke();
+      if (!active) return;
       toast.error("Could not decode image file");
-      onCancel();
+      onCancelRef.current();
     };
     img.src = objectUrl;
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [file, onCancel]);
+
+    return () => {
+      active = false;
+      if (loaded || img.complete) {
+        revoke();
+      } else {
+        // Defer revoking until the in-flight load settles (avoids ERR_FILE_NOT_FOUND in Strict Mode / Fast Refresh)
+        img.onload = revoke;
+        img.onerror = revoke;
+      }
+    };
+  }, [file]);
 
   // Compute logical viewport dimensions fitting inside 560x360
   const getCropBox = useCallback(() => {

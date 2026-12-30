@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -41,7 +41,24 @@ export default function ErrorDetailPage({
     distributions: { device: {}, version: {}, os: {} },
   };
 
-  const [status, setStatus] = useState<any>(issue.status);
+  const [status, setStatus] = useState<string>(String(issue.status || "unresolved").toLowerCase());
+
+  useEffect(() => {
+    if (issueDetail?.status) {
+      setStatus(String(issueDetail.status).toLowerCase());
+    }
+  }, [issueDetail?.status]);
+
+  const versions: string[] = Array.isArray(issue.versions)
+    ? issue.versions
+    : Array.isArray(issue.appVersions)
+    ? issue.appVersions
+    : Object.keys(issue.distributions?.version || {});
+  const osList = Object.keys(issue.distributions?.os || {});
+  const deviceList = Object.keys(issue.distributions?.device || {});
+  const exceptionName = issue.exceptionClass || issue.exception || "Exception";
+  const occurrences = issue.occurrences ?? issue.count ?? 0;
+  const stackTraceText = issue.sampleStackTrace || issue.stackTrace || "";
   const [commentText, setCommentText] = useState("");
   const [comments, setComments] = useState([
     {
@@ -92,7 +109,7 @@ export default function ErrorDetailPage({
               <StatusBadge status={status} />
             </div>
             <h1 className="text-lg font-bold text-text-primary font-mono mt-1">
-              {issue.exceptionClass}
+              {exceptionName}
             </h1>
           </div>
         </div>
@@ -104,10 +121,10 @@ export default function ErrorDetailPage({
             onChange={(e) => handleStatusChange(e.target.value as IssueStatus)}
             className="px-3 py-1.5 text-xs font-semibold bg-surface-elevated border border-border rounded-xl text-text-primary focus:outline-none cursor-pointer"
           >
-            <option value="Unresolved">Unresolved</option>
-            <option value="Investigating">Investigating</option>
-            <option value="Resolved">Resolved</option>
-            <option value="Ignored">Ignored</option>
+            <option value="unresolved">Unresolved</option>
+            <option value="investigating">Investigating</option>
+            <option value="resolved">Resolved</option>
+            <option value="ignored">Ignored</option>
           </select>
 
           <button
@@ -136,10 +153,10 @@ export default function ErrorDetailPage({
         <div className="p-4 rounded-2xl border border-border bg-surface shadow-sm">
           <span className="text-xs font-medium text-text-muted">Total Events</span>
           <div className="text-2xl font-bold font-mono text-text-primary mt-1">
-            {issue.occurrences}
+            {occurrences}
           </div>
           <span className="text-[11px] text-text-muted mt-1 block">
-            Across {issue.versions.length} versions
+            Across {versions.length} {versions.length === 1 ? "version" : "versions"}
           </span>
         </div>
 
@@ -191,7 +208,7 @@ export default function ErrorDetailPage({
             <h3 className="text-sm font-semibold text-text-primary">
               Normalized Stack Trace
             </h3>
-            <StackTraceViewer stackTrace={issue.sampleStackTrace} />
+            <StackTraceViewer stackTrace={stackTraceText} />
           </div>
 
           {/* Breadcrumbs Trail */}
@@ -224,17 +241,23 @@ export default function ErrorDetailPage({
           <div className="p-4 rounded-2xl border border-border bg-surface shadow-sm space-y-3">
             <h3 className="text-sm font-semibold text-text-primary">Device & OS Tags</h3>
             <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between py-1 border-b border-border">
-                <span className="text-text-muted">OS Version</span>
-                <span className="font-mono text-text-primary">Android 14 (API 34)</span>
+              <div className="flex items-center justify-between py-1 border-b border-border gap-3">
+                <span className="text-text-muted shrink-0">OS Version</span>
+                <span className="font-mono text-text-primary text-right">
+                  {osList.length ? osList.join(", ") : "—"}
+                </span>
               </div>
-              <div className="flex items-center justify-between py-1 border-b border-border">
-                <span className="text-text-muted">Device Models</span>
-                <span className="font-mono text-text-primary">Galaxy S23, Pixel 8</span>
+              <div className="flex items-center justify-between py-1 border-b border-border gap-3">
+                <span className="text-text-muted shrink-0">Device Models</span>
+                <span className="font-mono text-text-primary text-right">
+                  {deviceList.length ? deviceList.join(", ") : "—"}
+                </span>
               </div>
-              <div className="flex items-center justify-between py-1 border-b border-border">
-                <span className="text-text-muted">App Versions</span>
-                <span className="font-mono text-text-primary">{issue.versions.join(", ")}</span>
+              <div className="flex items-center justify-between py-1 border-b border-border gap-3">
+                <span className="text-text-muted shrink-0">App Versions</span>
+                <span className="font-mono text-text-primary text-right">
+                  {versions.length ? versions.join(", ") : "—"}
+                </span>
               </div>
               <div className="flex items-center justify-between py-1 border-b border-border">
                 <span className="text-text-muted">Rooted Devices</span>
