@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
+import { hasPermission, maskPii } from "@/lib/rbac";
 import { WaitlistUpdateSchema } from "@/lib/schemas";
 import { safeErrorMessage, sanitizeDocId, writeAuditLog } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
   const auth = await requirePermission("waitlist:read", req);
   if (auth.response) return auth.response;
+
+  const canReadPii = hasPermission(auth.session.role, "pii:read");
 
   try {
     const { adminDb } = await import("@/lib/firebaseAdmin");
@@ -15,7 +18,18 @@ export async function GET(req: NextRequest) {
       .limit(300)
       .get();
 
-    const items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const items = snap.docs.map((d) => {
+      const data = d.data() || {};
+      if (!canReadPii) {
+        if (typeof data.email === "string" && data.email) {
+          data.email = maskPii(data.email);
+        }
+        if (typeof data.phone === "string" && data.phone) {
+          data.phone = `******${data.phone.slice(-4)}`;
+        }
+      }
+      return { id: d.id, ...data };
+    });
     return NextResponse.json({ data: items });
   } catch (err) {
     return NextResponse.json(

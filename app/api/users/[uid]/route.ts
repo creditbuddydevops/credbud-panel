@@ -34,11 +34,26 @@ export async function GET(
     appProfile = null;
   }
 
-  if (!hasPermission(auth.session.role, "pii:read") && result.profile) {
-    result.profile.email = result.profile.email ? maskPii(result.profile.email) : undefined;
-    result.profile.phoneNumber = result.profile.phoneNumber
-      ? `******${String(result.profile.phoneNumber).slice(-4)}`
-      : undefined;
+  if (!hasPermission(auth.session.role, "pii:read")) {
+    if (result.profile) {
+      result.profile.email = result.profile.email ? maskPii(result.profile.email) : undefined;
+      result.profile.phoneNumber = result.profile.phoneNumber
+        ? `******${String(result.profile.phoneNumber).slice(-4)}`
+        : undefined;
+    }
+    if (appProfile) {
+      const masked: Record<string, unknown> = { ...appProfile };
+      if (typeof masked.email === "string" && masked.email) {
+        masked.email = maskPii(masked.email);
+      }
+      if (typeof masked.phone === "string" && masked.phone) {
+        masked.phone = `******${masked.phone.slice(-4)}`;
+      }
+      if ("kycJson" in masked) masked.kycJson = "[REDACTED]";
+      if ("dob" in masked) masked.dob = "[REDACTED]";
+      if ("nameAsPerPan" in masked) masked.nameAsPerPan = "[REDACTED]";
+      appProfile = masked;
+    }
   }
 
   return NextResponse.json({ data: { ...result, appProfile } });
