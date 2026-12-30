@@ -19,13 +19,17 @@ exports.onLogCreatedComputeFingerprint = functions.firestore
       return null;
     }
 
-    const exceptionClass = data.exception || "GeneralException";
-    const stackFrame = data.stackTrace ? data.stackTrace.split("\n")[0] : "";
-    const rawSignature = `${exceptionClass}_${stackFrame}_${data.message || ""}`;
+    const exceptionClass = String(data.exception || "GeneralException").trim();
+    const stackFrame = data.stackTrace ? String(data.stackTrace).split("\n")[0].trim() : "";
+    const msgSnippet = String(data.message || "").slice(0, 120).trim();
+    const rawSignature = `${exceptionClass}_${stackFrame}_${msgSnippet}`;
 
-    const fingerprint =
-      data.fingerprint ||
-      crypto.createHash("sha256").update(rawSignature).digest("hex").slice(0, 16);
+    // H-07 fix: never trust client-supplied fingerprint as Firestore document ID
+    const fingerprint = crypto
+      .createHash("sha256")
+      .update(rawSignature, "utf8")
+      .digest("hex")
+      .slice(0, 16);
 
     const issueRef = db.collection("issues").doc(fingerprint);
 
@@ -105,41 +109,38 @@ exports.aggregateHourlyMetricsCron = functions.pubsub
 
 /**
  * 3. evaluateAlertRulesEveryMinute
- * Checks alert rules against live telemetry metrics and dispatches alerts.
+ * NOTE: Not yet wired to an alert evaluator engine — kept intentionally no-op until rules schema is finalized.
  */
 exports.evaluateAlertRulesEveryMinute = functions.pubsub
   .schedule("every 1 minutes")
-  .onRun(async (context) => {
-    const activeRulesSnap = await db
-      .collection("alert_rules")
-      .where("enabled", "==", true)
-      .get();
-
-    for (const doc of activeRulesSnap.docs) {
-      const rule = doc.data();
-      // Evaluate threshold logic...
-    }
+  .onRun(async () => {
     return null;
   });
 
 /**
  * 4. cleanupOldLogsRetention30Days
- * Runs daily at midnight to purge documents older than 30 days.
+ * Runs daily to purge old app_logs across both ISO string timestamps and Firestore Timestamps.
  */
 exports.cleanupOldLogsRetention30Days = functions.pubsub
   .schedule("every 24 hours")
-  .onRun(async (context) => {
+  .onRun(async () => {
     const cutoffDate = new Date();
     cutoffDate.setDate(cutoffDate.getDate() - 30);
     const cutoffIso = cutoffDate.toISOString();
+    const cutoffTs = admin.firestore.Timestamp.fromDate(cutoffDate);
 
-    const oldLogs = await db
-      .collection("app_logs")
-      .where("timestamp", "<", cutoffIso)
-      .limit(500)
-      .get();
+    const [isoSnap, tsSnap] = await Promise.all([
+      db.collection("app_logs").where("timestamp", "<", cutoffIso).limit(250).get(),
+      db.collection("app_logs").where("timestamp", "<", cutoffTs).limit(250).get(),
+    ]);
 
+    const seen = new Set();
     const batch = db.batch();
-    oldLogs.docs.forEach((doc) => batch.delete(doc.ref));
+    for (const doc of [...isoSnap.docs, ...tsSnap.docs]) {
+      if (seen.has(doc.id)) continue;
+      seen.add(doc.id);
+      batch.delete(doc.ref);
+    }
+    if (seen.size === 0) return null;
     return batch.commit();
   });

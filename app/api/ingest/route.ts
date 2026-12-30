@@ -49,16 +49,22 @@ export async function POST(req: NextRequest) {
 
     const { batch } = parsed.data;
     const processed = batch.map((log) => {
-      let fingerprint = log.fingerprint;
-      if (!fingerprint && log.exception) {
-        const topFrame = log.stackTrace ? log.stackTrace.split("\n")[0] : "";
-        const raw = `${log.exception}_${topFrame}`;
-        fingerprint = crypto.createHash("sha256").update(raw).digest("hex").slice(0, 16);
-      }
+      // H-07 fix: always compute fingerprint server-side; never trust client-supplied document IDs
+      const exceptionClass = String(log.exception || "").trim();
+      const topFrame = log.stackTrace ? log.stackTrace.split("\n")[0].trim() : "";
+      const fallbackMsg = String(log.message || "").slice(0, 120).trim();
+      const fingerprint =
+        exceptionClass || log.level === "FATAL" || log.level === "ERROR"
+          ? crypto
+              .createHash("sha256")
+              .update(`${exceptionClass}_${topFrame}_${fallbackMsg}`, "utf8")
+              .digest("hex")
+              .slice(0, 16)
+          : null;
 
       return {
         ...log,
-        fingerprint: fingerprint || null,
+        fingerprint,
         receivedAt: new Date().toISOString(),
         timestamp: log.timestamp || new Date().toISOString(),
       };
