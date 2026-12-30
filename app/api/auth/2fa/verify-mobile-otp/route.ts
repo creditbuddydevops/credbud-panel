@@ -33,15 +33,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Enter a valid 6-digit code" }, { status: 400 });
     }
 
-    const result = await verifyOtpChallenge({
-      uid: auth.session.uid,
-      purpose: "mobile_2fa",
-      code: parsed.data.otp,
-    });
-    if (!result.valid) {
-      return NextResponse.json({ error: result.message }, { status: 400 });
-    }
-
     const { adminDb } = await import("@/lib/firebaseAdmin");
     const db = adminDb();
     const secretRef = db.collection("auditor_secrets").doc(auth.session.uid);
@@ -49,9 +40,46 @@ export async function POST(req: NextRequest) {
     const [secretSnap, auditorSnap] = await Promise.all([secretRef.get(), auditorRef.get()]);
     const secretData = secretSnap.data() || {};
     const auditorData = auditorSnap.data() || {};
-    const verifiedPhone = String(
-      secretData.mobilePhone || secretData.pendingMobilePhone || auditorData.phone || ""
-    ).replace(/\D/g, "").slice(-10);
+    const savedMobile = String(secretData.mobilePhone || auditorData.phone || "")
+      .replace(/\D/g, "")
+      .slice(-10);
+    const pendingMobile = String(secretData.pendingMobilePhone || "")
+      .replace(/\D/g, "")
+      .slice(-10);
+
+    // C-01 fix: prevent first-time mobile binding bypass if any MFA method is already enrolled without full MFA session
+    const auditorMfa = auditorData.mfa || {};
+    const hasAnyEnrolledMfa =
+      Boolean(secretData.totpEnabled && secretData.encTotpSecret) ||
+      Boolean(auditorMfa.enrolled && (auditorMfa.totpEnabled || auditorMfa.mobileOtpEnabled || auditorMfa.emailOtpEnabled));
+    if (!secretData.mobilePhone && hasAnyEnrolledMfa) {
+      const { requireSession } = await import("@/lib/auth");
+      const mfaAuth = await requireSession(req);
+      if (mfaAuth.response) {
+        return NextResponse.json(
+          { error: "Verify with your enrolled 2-step method before binding a mobile number." },
+          { status: 403 }
+        );
+      }
+    }
+
+    const verifiedPhone = savedMobile || pendingMobile;
+    if (!/^[6-9]\d{9}$/.test(verifiedPhone)) {
+      return NextResponse.json(
+        { error: "No pending mobile verification found. Request a new code first." },
+        { status: 400 }
+      );
+    }
+
+    const result = await verifyOtpChallenge({
+      uid: auth.session.uid,
+      purpose: "mobile_2fa",
+      code: parsed.data.otp,
+      expectedTarget: verifiedPhone,
+    });
+    if (!result.valid) {
+      return NextResponse.json({ error: result.message }, { status: 400 });
+    }
 
     const existingHashes = Array.isArray(secretData.backupCodeHashes)
       ? secretData.backupCodeHashes

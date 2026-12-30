@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requirePrimarySession } from "@/lib/auth";
+import { requirePrimarySession, requireSession } from "@/lib/auth";
 import { encryptSecret } from "@/lib/mfaCrypto";
 import { generateTotpSetup } from "@/lib/totp";
 import { checkRateLimit, safeErrorMessage, writeAuditLog } from "@/lib/security";
@@ -17,11 +17,34 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const { adminDb } = await import("@/lib/firebaseAdmin");
+    const db = adminDb();
+    const secretRef = db.collection("auditor_secrets").doc(auth.session.uid);
+    const [secretSnap, auditorSnap] = await Promise.all([
+      secretRef.get(),
+      db.collection("auditor").doc(auth.session.uid).get(),
+    ]);
+    const existing = secretSnap.data() || {};
+    const auditorMfa = auditorSnap.data()?.mfa || {};
+    const alreadyEnrolled =
+      Boolean(existing.totpEnabled && existing.encTotpSecret) ||
+      Boolean(auditorMfa.enrolled && (auditorMfa.totpEnabled || auditorMfa.mobileOtpEnabled || auditorMfa.emailOtpEnabled));
+
+    // C-01 fix: never allow a Step-1-only session to enroll/overwrite TOTP on an already-enrolled account
+    if (alreadyEnrolled) {
+      const mfaAuth = await requireSession(req);
+      if (mfaAuth.response) {
+        return NextResponse.json(
+          { error: "Complete 2-step verification with your existing method before changing your authenticator app." },
+          { status: 403 }
+        );
+      }
+    }
+
     const setup = await generateTotpSetup(auth.session.email || auth.session.uid);
     const encPending = encryptSecret(setup.secret);
-    const { adminDb } = await import("@/lib/firebaseAdmin");
 
-    await adminDb().collection("auditor_secrets").doc(auth.session.uid).set(
+    await secretRef.set(
       {
         encPendingTotpSecret: encPending,
         pendingUpdatedAt: new Date().toISOString(),

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePrimarySession } from "@/lib/auth";
+import { requirePrimarySession, requireSession } from "@/lib/auth";
 import { clearOtpChallenge, createOtpChallenge } from "@/lib/auditor";
 import { checkRateLimit, safeErrorMessage } from "@/lib/security";
 
@@ -49,7 +49,8 @@ export async function POST(req: NextRequest) {
       db.collection("auditor").doc(auth.session.uid).get(),
     ]);
 
-    const secretPhone = normalizeIndianPhone(secretSnap.data()?.mobilePhone);
+    const secretData = secretSnap.data() || {};
+    const secretPhone = normalizeIndianPhone(secretData.mobilePhone);
     const profilePhone = normalizeIndianPhone(auditorSnap.data()?.phone);
     const savedPhone = /^[6-9]\d{9}$/.test(secretPhone)
       ? secretPhone
@@ -57,6 +58,21 @@ export async function POST(req: NextRequest) {
       ? profilePhone
       : "";
     const inputPhone = normalizeIndianPhone(parsed.data.phone || savedPhone);
+
+    // C-01 fix: block binding a brand-new mobile number from Step-1-only session if any MFA method is already enrolled
+    const auditorMfa = auditorSnap.data()?.mfa || {};
+    const hasAnyEnrolledMfa =
+      Boolean(secretData.totpEnabled && secretData.encTotpSecret) ||
+      Boolean(auditorMfa.enrolled && (auditorMfa.totpEnabled || auditorMfa.mobileOtpEnabled || auditorMfa.emailOtpEnabled));
+    if (!savedPhone && hasAnyEnrolledMfa) {
+      const mfaAuth = await requireSession(req);
+      if (mfaAuth.response) {
+        return NextResponse.json(
+          { error: "Verify with your enrolled 2-step method before binding a mobile number." },
+          { status: 403 }
+        );
+      }
+    }
 
     if (!/^[6-9]\d{9}$/.test(inputPhone)) {
       return NextResponse.json({ error: "Enter a valid 10-digit Indian mobile number." }, { status: 400 });
