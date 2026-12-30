@@ -41,34 +41,62 @@ export async function POST(req: NextRequest) {
     const db = adminDb();
 
     const decoded = await fbAuth.verifyIdToken(parsed.data.idToken, true);
-    const tokenHash = sha256Hex(parsed.data.token);
-    const inviteRef = db.collection("auditor_invites").doc(tokenHash);
-    const inviteSnap = await inviteRef.get();
-
-    if (!inviteSnap.exists) {
-      return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
-    }
-
-    const invite = inviteSnap.data() || {};
-    if (invite.status !== "pending") {
-      return NextResponse.json({ error: `Invitation is already ${invite.status}` }, { status: 410 });
-    }
-    if (invite.expiresAt && new Date(String(invite.expiresAt)).getTime() <= Date.now()) {
-      return NextResponse.json({ error: "Invitation has expired" }, { status: 410 });
-    }
-
-    const signedInEmail = String(decoded.email || "").trim().toLowerCase();
-    const invitedEmail = String(invite.email || "").trim().toLowerCase();
-    if (!signedInEmail || !timingSafeEqualStr(signedInEmail, invitedEmail)) {
+    if (decoded.email_verified !== true) {
       return NextResponse.json(
-        { error: "Sign in with the exact email address that was invited." },
+        { error: "Please verify your email address (or continue with Google) before accepting this invitation." },
         { status: 403 }
       );
     }
 
-    const assignedRole = String(invite.role || "Viewer");
+    const tokenHash = sha256Hex(parsed.data.token);
+    const inviteRef = db.collection("auditor_invites").doc(tokenHash);
+    const signedInEmail = String(decoded.email || "").trim().toLowerCase();
     const now = new Date().toISOString();
     const ua = (req.headers.get("user-agent") || "").slice(0, 200);
+
+    // H-02 fix: atomically validate and claim the single-use invitation inside a Firestore transaction
+    const txClaim = await db.runTransaction(async (tx) => {
+      const inviteSnap = await tx.get(inviteRef);
+      if (!inviteSnap.exists) {
+        return { ok: false as const, status: 404, error: "Invitation not found" };
+      }
+
+      const invite = inviteSnap.data() || {};
+      if (invite.status !== "pending") {
+        return { ok: false as const, status: 410, error: `Invitation is already ${invite.status}` };
+      }
+      if (invite.expiresAt && new Date(String(invite.expiresAt)).getTime() <= Date.now()) {
+        tx.set(inviteRef, { status: "expired" }, { merge: true });
+        return { ok: false as const, status: 410, error: "Invitation has expired" };
+      }
+
+      const invitedEmail = String(invite.email || "").trim().toLowerCase();
+      if (!signedInEmail || !timingSafeEqualStr(signedInEmail, invitedEmail)) {
+        return {
+          ok: false as const,
+          status: 403,
+          error: "Sign in with the exact email address that was invited.",
+        };
+      }
+
+      tx.set(
+        inviteRef,
+        {
+          status: "accepted",
+          usedAt: now,
+          usedByUid: decoded.uid,
+        },
+        { merge: true }
+      );
+      return { ok: true as const, invite };
+    });
+
+    if (!txClaim.ok) {
+      return NextResponse.json({ error: txClaim.error }, { status: txClaim.status });
+    }
+
+    const invite = txClaim.invite;
+    const assignedRole = String(invite.role || "Viewer");
 
     // Grant Firebase custom claim + create authoritative `auditor/{uid}` profile
     const existingRecord = await fbAuth.getUser(decoded.uid);
@@ -121,15 +149,6 @@ export async function POST(req: NextRequest) {
 
     const { deleteCached } = await import("@/lib/cache");
     deleteCached("email:active_auditors");
-
-    await inviteRef.set(
-      {
-        status: "accepted",
-        usedAt: now,
-        usedByUid: decoded.uid,
-      },
-      { merge: true }
-    );
 
     await recordAuditorEvent(decoded.uid, {
       type: "invite.accepted",

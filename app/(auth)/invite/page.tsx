@@ -11,7 +11,7 @@ import {
   signInWithEmailAndPassword,
   signOut,
 } from "@/lib/firebaseClient";
-import { createUserWithEmailAndPassword } from "firebase/auth";
+import { createUserWithEmailAndPassword, sendEmailVerification } from "firebase/auth";
 
 interface InviteMeta {
   maskedEmail: string;
@@ -95,6 +95,13 @@ function InviteInner() {
       const cred = isNewAccount
         ? await createUserWithEmailAndPassword(auth, email.trim(), password)
         : await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (!cred.user.emailVerified) {
+        await sendEmailVerification(cred.user).catch(() => {});
+        await signOut(auth).catch(() => {});
+        throw new Error(
+          "We sent a verification link to your email. Verify your email first, then sign in again (or use Google sign-in above)."
+        );
+      }
       const idToken = await cred.user.getIdToken(true);
       await acceptWithIdToken(idToken);
     } catch (err) {

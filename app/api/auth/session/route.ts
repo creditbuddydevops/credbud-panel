@@ -55,18 +55,32 @@ export async function POST(req: NextRequest) {
 
     const auth = adminAuth();
     const decodedToken = await auth.verifyIdToken(parsed.data.idToken, true);
+    if (decodedToken.email && decodedToken.email_verified !== true) {
+      return NextResponse.json(
+        { error: "Access denied. Verify your email address before signing in." },
+        { status: 403 }
+      );
+    }
+
     const existingAuditor = await getAuditorByUid(decodedToken.uid);
 
     if (existingAuditor && existingAuditor.status !== "active") {
+      await writeAuditLog({
+        actor: { uid: decodedToken.uid, email: decodedToken.email || "", role: existingAuditor.role },
+        action: "auth.step1_denied",
+        target: `auditor:${decodedToken.uid}`,
+        summary: `Denied login: account status is ${existingAuditor.status}`,
+        req,
+      });
       return NextResponse.json(
-        { error: `Account access is ${existingAuditor.status}. Contact an Admin.` },
+        { error: "Access denied. Contact an administrator if you need access." },
         { status: 403 }
       );
     }
 
     if (!existingAuditor && decodedToken.admin !== true) {
       return NextResponse.json(
-        { error: "Access denied. Ask an Admin to invite you via the Team page." },
+        { error: "Access denied. Contact an administrator if you need access." },
         { status: 403 }
       );
     }
