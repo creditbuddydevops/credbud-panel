@@ -20,15 +20,14 @@ import {
   signInWithEmailAndPassword,
   signOut,
 } from "@/lib/firebaseClient";
+import { safeRedirectPath } from "@/lib/redirect";
 
 type AuthMode = "password" | "google";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get("redirect") || "/";
-  const safeRedirect =
-    rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : "/";
+  const safeRedirect = safeRedirectPath(searchParams.get("redirect"));
 
   const [authMode, setAuthMode] = useState<AuthMode>("password");
   const [email, setEmail] = useState("");

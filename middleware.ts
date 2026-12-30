@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { safeRedirectPath } from "./lib/redirect";
 
 function applySecurityHeaders(response: NextResponse): NextResponse {
   const isProd = process.env.NODE_ENV === "production";
@@ -9,6 +10,9 @@ function applySecurityHeaders(response: NextResponse): NextResponse {
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
   response.headers.set("X-XSS-Protection", "0");
+  // M-12 fix: add COOP (allows Google Sign-In popup) and CORP
+  response.headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  response.headers.set("Cross-Origin-Resource-Policy", "same-origin");
 
   const scriptSrc = isProd
     ? "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com"
@@ -111,16 +115,18 @@ export function middleware(request: NextRequest) {
 
   if (!hasSessionCookie) {
     const loginUrl = new URL("/login", request.url);
-    if (pathname !== "/" && pathname.startsWith("/") && !pathname.startsWith("//")) {
-      loginUrl.searchParams.set("redirect", pathname);
+    const nextPath = safeRedirectPath(pathname, "/");
+    if (nextPath !== "/") {
+      loginUrl.searchParams.set("redirect", nextPath);
     }
     return applySecurityHeaders(NextResponse.redirect(loginUrl));
   }
 
   if (!hasMfaCookie) {
     const mfaUrl = new URL("/verify-2fa", request.url);
-    if (pathname !== "/" && pathname.startsWith("/") && !pathname.startsWith("//")) {
-      mfaUrl.searchParams.set("redirect", pathname);
+    const nextPath = safeRedirectPath(pathname, "/");
+    if (nextPath !== "/") {
+      mfaUrl.searchParams.set("redirect", nextPath);
     }
     return applySecurityHeaders(NextResponse.redirect(mfaUrl));
   }

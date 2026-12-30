@@ -10,15 +10,25 @@ const rateBuckets = new Map<string, RateBucket>();
 const MAX_BUCKETS = 10_000;
 
 export function getClientIp(req: NextRequest): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) {
-    return fwd.split(",")[0].trim().slice(0, 64);
+  // M-02 fix: prefer platform-verified IP headers; only trust proxy forwarded chains when TRUST_PROXY=true
+  const vercelIp = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercelIp) return vercelIp.slice(0, 64);
+
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp.slice(0, 64);
+
+  if (process.env.TRUST_PROXY === "true") {
+    const realIp = req.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp.slice(0, 64);
+    const fwd = req.headers.get("x-forwarded-for");
+    if (fwd) {
+      const hops = fwd.split(",").map((s) => s.trim()).filter(Boolean);
+      const lastHop = hops[hops.length - 1];
+      if (lastHop) return lastHop.slice(0, 64);
+    }
   }
-  const realIp = req.headers.get("x-real-ip");
-  if (realIp) {
-    return realIp.trim().slice(0, 64);
-  }
-  return "unknown";
+
+  return (req as unknown as { ip?: string }).ip?.slice(0, 64) || "unknown";
 }
 
 export function checkRateLimit(
@@ -63,10 +73,23 @@ export function verifySameOrigin(req: NextRequest): boolean {
 
   const expectedHosts = new Set<string>();
   const hostHeader = req.headers.get("host")?.toLowerCase();
-  const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim().toLowerCase();
   if (hostHeader) expectedHosts.add(hostHeader);
-  if (forwardedHost) expectedHosts.add(forwardedHost);
   if (req.nextUrl.host) expectedHosts.add(req.nextUrl.host.toLowerCase());
+
+  // M-01 fix: only trust X-Forwarded-Host when explicitly behind a trusted reverse proxy
+  if (process.env.TRUST_PROXY === "true") {
+    const forwardedHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim().toLowerCase();
+    if (forwardedHost) expectedHosts.add(forwardedHost);
+  }
+
+  const configuredUrl = process.env.NEXT_PUBLIC_DASHBOARD_URL;
+  if (configuredUrl) {
+    try {
+      expectedHosts.add(new URL(configuredUrl).host.toLowerCase());
+    } catch {
+      // ignore malformed env URL
+    }
+  }
 
   const origin = req.headers.get("origin");
   if (origin) {
@@ -88,12 +111,8 @@ export function verifySameOrigin(req: NextRequest): boolean {
     }
   }
 
-  // Require Origin or Referer for browser state-changing requests
-  const secFetchSite = req.headers.get("sec-fetch-site");
-  if (secFetchSite === "same-origin" || secFetchSite === "none") {
-    return true;
-  }
-  return false;
+  // Reject state-changing requests lacking Origin & Referer unless browser explicitly attests same-origin
+  return req.headers.get("sec-fetch-site") === "same-origin";
 }
 
 export function timingSafeEqualStr(a: string, b: string): boolean {
@@ -109,15 +128,16 @@ export function sha256Hex(value: string): string {
 export function safeUrl(value: string | undefined | null): boolean {
   if (!value || value.trim() === "") return true;
   const trimmed = value.trim();
-  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
-    return !/[\u0000-\u001F\u007F]/.test(trimmed);
+  if (trimmed.startsWith("/")) {
+    return /^\/(?!\/|\\)[^\u0000-\u001F\u007F\\]*$/.test(trimmed);
   }
   if (trimmed.startsWith("creditbuddy://")) {
     return /^[a-zA-Z0-9:/_?=&.-]+$/.test(trimmed);
   }
   try {
     const parsed = new URL(trimmed);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    // M-08 fix: disallow cleartext http:// external URLs
+    return parsed.protocol === "https:";
   } catch {
     return false;
   }

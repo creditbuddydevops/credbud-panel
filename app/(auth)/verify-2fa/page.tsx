@@ -15,6 +15,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { toast } from "sonner";
+import { safeRedirectPath } from "@/lib/redirect";
 
 type MethodTab = "totp" | "email" | "mobile" | "backup";
 
@@ -37,9 +38,7 @@ interface MfaStatus {
 function Verify2FaInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get("redirect") || "/";
-  const safeRedirect =
-    rawRedirect.startsWith("/") && !rawRedirect.startsWith("//") ? rawRedirect : "/";
+  const safeRedirect = safeRedirectPath(searchParams.get("redirect"));
 
   const [status, setStatus] = useState<MfaStatus | null>(null);
   const [tab, setTab] = useState<MethodTab>("totp");
