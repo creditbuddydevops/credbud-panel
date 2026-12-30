@@ -1,9 +1,9 @@
-# Creditbuddy Ecosystem — Security Audit Report (Phases 1–3)
+# Creditbuddy Ecosystem — Security Audit Report (Phases 1–5)
 
 - **Date:** 2026-12-30
 - **Branches:** `security-audit` in both `credbud_app` and `credbud_ecosystem`
-- **Scope:** Full read of Kotlin Android app (`credbud_app/`), Next.js 14 control panel (`credbud_ecosystem/`), Firestore rules, Cloud Functions, BigQuery layer, scripts, dependencies, and full git history.
-- **Rules observed:** Zero code changes made. Zero secret values printed. Zero tests run against production. Every unverified surface is explicitly marked **not verified**. Nothing is labeled "secure".
+- **Scope:** Full read, Phase 4 fixes (small one-fix commits), clean rebuilds, and Phase 5 verification across Kotlin Android (`credbud_app/`), Next.js 14 control panel (`credbud_ecosystem/`), Firestore rules, Cloud Functions, BigQuery layer, scripts, and dependencies.
+- **Rules observed:** Zero secret values printed. Zero tests run against production. Every unverified surface is explicitly marked **not verified**. Nothing is labeled "secure".
 
 ---
 
@@ -147,17 +147,66 @@
 
 ---
 
-## NOT VERIFIED (Cannot Confirm From Local Code Alone)
-1. **Live deployed Firestore rules & indexes on `creditbuddy-main`:** CLI deployment previously returned HTTP 403 (`serviceusage.serviceUsageConsumer`), so live production rules and active composite indexes are **not verified**.
-2. **Firebase Console settings:** App Check enforcement, Google Sign-In Authorized domains, password policy, email enumeration protection, billing budget alerts, and API key restrictions (Android SHA-1 / HTTP referrer) are **not verified**.
-3. **GitHub repository visibility & branch protection:** Whether `main-app` and `credbud-panel` are Private and whether secret scanning / push protection are enabled is **not verified**.
-4. **Live hosting environment & proxy headers:** Whether `X-Forwarded-Host` / `X-Forwarded-For` are sanitized by the production reverse proxy (Vercel / Cloud Run / Nginx) is **not verified**.
-5. **External tools unavailable locally:** `gitleaks`, `trufflehog`, `semgrep`, and `java` were not installed in PATH on this machine; git history scanning used our custom regex scanner across all commits.
-6. **Firestore Emulator rule tests:** Not yet executed (will be added and run during Phase 4 once approved).
+## PHASE 4 & 5 — REMEDIATION & VERIFICATION SUMMARY
 
----
+### Fixed & Verified Locally (on branch `security-audit`)
+**Web Dashboard (`credbud_ecosystem`):**
+- `54309bc` **C-01:** Blocked Step-1-only TOTP enroll/overwrite and first-time mobile binding on already-enrolled accounts across `setup-totp`, `verify-totp`, `send-mobile-otp`, and `verify-mobile-otp` (returns `403` without full `__mfa` session).
+- `f5f8a39` **M-04:** Switched `hashOtp` and `hashBackupCode` to HMAC-SHA256 with domain-separated keys, required 32-char `MFA_ENCRYPTION_KEY` in `production`, preserved cumulative `attempts` on OTP resend inside active TTL window, and wrapped OTP/backup/TOTP-replay checks in Firestore transactions.
+- `5d64352` **H-02, L-01:** Enforced `decoded.email_verified === true` on invite accept and login, wrapped invite redemption in a Firestore transaction, added email-verification prompt on `/invite`, and returned a uniform denial message on `POST /api/auth/session`.
+- `a14acc9` **H-04:** Masked `appProfile` PII (`email`, `phone`, `kycJson`, `dob`, `nameAsPerPan`), complaint `userEmail`/`phone`, and waitlist `email`/`phone` whenever `pii:read` is absent.
+- `f0ed3f7` **H-03 (web side):** Removed hardcoded Play Console review phone/OTP literals from `lib/docs/content.ts`.
+- `d9cf827` **H-08:** Rate-limited backup code rotation (3/hr/user), required step-up 2FA confirmation (`totp`, `email`, or `backup`) in both API and `/settings` UI, and sent alert emails via Resend.
+- `bd05df5` **H-07, L-05 (partial):** Server computes `fingerprint` deterministically in `/api/ingest` and `functions/index.js` (ignores client-supplied doc IDs); retention cleanup handles both ISO strings and Firestore `Timestamp`s; alert stub explicitly documented as no-op.
+- `3ee9fea` & `dee3e05` **M-01, M-02 (partial), M-08, M-11, M-12:** Hardened `verifySameOrigin` (ignores spoofed `X-Forwarded-Host` unless `TRUST_PROXY=true`, rejects `sec-fetch-site: none` without Origin/Referer), hardened `getClientIp` to prefer platform headers, restricted `safeUrl` to `https://` / `creditbuddy://` / relative paths, added `safeRedirectPath` rejecting `/\`, `//`, control chars, and single/double percent-encoded backslashes (`/%5Cevil.com`), added `COOP: same-origin-allow-popups` and `CORP: same-origin`, and created `next.config.mjs` (`poweredByHeader: false`, `images: { unoptimized: true }`).
+- `ef40757` **M-05, M-06, M-07:** Migrated all 9 telemetry/BigQuery routes to `requirePermission(..., req)` (enforcing RBAC + UA binding), sanitized `fingerprint`/`sessionId`/`userId` doc IDs, clamped `limit` (`1..200`) and `days` (`1..90`), sanitized BigQuery `config.location`, bounded `queryCache` to 100 entries, and replaced raw SDK error messages in `/api/bq/status` and `lib/bigquery/client.ts`.
+- `2d7d584` **L-02:** Removed hardcoded fake PII/bank strings and misleading save-audit toasts from `/data` and `/users/[uid]`.
+- `86050cd` **C-05 (partial):** Non-breaking `npm audit fix` reduced vulnerabilities from **27 (2 critical, 8 high, 17 moderate)** to **21 (1 critical, 7 high, 13 moderate)**.
+- `0fd219f` **C-03:** Locked financial, limit, coin, CIBIL, KYC, role, `loans`, `transactions`, `mobile_otps`, `alert_rules`, `notifications`, and `issues` writes in unified `firestore.rules`; bounded `complaints`, `waitlist`, `app_logs`, `events`, and `sessions`; added `isReviewer()` read-only claim checks.
+- `4ab536c` **C-02 (server side):** Added rate-limited `POST /api/mobile/otp/send` and `POST /api/mobile/otp/verify` issuing Firebase Custom Tokens (env-driven Play Review credentials).
 
-## STOP — Awaiting Approval for Phase 4 (Fixes)
-Reply to confirm how you want to proceed with **Phase 4** (fixing **Critical → High → Medium → Low** in small one-fix commits on the `security-audit` branch, with targeted tests before/after each fix, building both projects, and adding Firestore emulator tests). Please also note whether you want to:
-- Upgrade **Next.js 14.2.35 → 15.x / 16.x** as part of Phase 4 (`C-05`), or keep it as a separate staged migration PR.
-- Rotate the leaked **Renflair API key** (`C-02`) and **Resend API key** (shared in chat earlier) and supply new values out-of-band via `.env.local` (never in git/chat).
+**Android App (`credbud_app`):**
+- `be1b203` **C-03, L-03:** Synced identical hardened `firestore.rules` and deleted conflicting `telemetry/firestore.rules`.
+- `a89ffd3` **C-02, H-11 (partial), M-07 (partial):** Removed hardcoded live Renflair `API_KEY` from `WhatsAppOtpRepository.kt`, switched OTP client to HTTPS POST JSON against configurable `serverBaseUrl` + `signInWithCustomToken`, replaced raw Google Sign-In error message, and changed `consentVerified` default from `true` to `false`.
+- `3b8f058` **H-06, H-09 (partial), C-04 (partial), L-03:** Built `kycJson` with `org.json.JSONObject`, updated `FirestoreRepository.syncUserToCloud` to only update mutable profile/theme fields on existing docs, wiped local DB + `cacheDir/exports` + crash cache on `signOut`, gated `resetDatabase()` to debug builds, and read `appVersionCode` dynamically from `PackageManager`.
+- `48d4767` **H-09 (partial), H-10, M-10:** Added `android:dataExtractionRules="@xml/data_extraction_rules"`, populated explicit `<exclude>` rules for cloud backup and device transfer, narrowed `file_paths.xml` to `exports/`, scrubbed crash message/stack trace before writing to `SharedPreferences`, moved KFS PDF & CSV exports into `cacheDir/exports/`, and added formula-injection CSV escaping.
+- `3a98a1b` **H-01 (partial), L-04, L-06:** Loaded release signing credentials from untracked `keystore.properties` or `RELEASE_*` env vars (falling back to debug only with a loud Gradle warning for local verification), added `keystore.properties` to `.gitignore`, gated telemetry crash/test triggers to debug builds, and removed `printStackTrace()` calls.
+
+### Verification Runs Completed
+- **Static & functional checks (`verify-security-fixes.js`):** `12/12 passed`.
+- **Next.js production build (`next build`):** exited `0` (all 77 routes compiled, type-checked, and linted).
+- **Client bundle secret scan (`verify-bundle-values.js`):** `72` static assets scanned against `6` server secret values → `0` leaks.
+- **HTTP smoke tests (`smoke-test.js`):** `31/31 PASSED` (auth redirects, bogus cookie blocking, CSRF `403`, `/api/health-check` live Firebase OK, `/docs` & `/team` server guards).
+- **Phase 5 attacker probe (`phase5-probe.js`):** `ALL PASSED` after `dee3e05` caught & fixed percent-encoded `/%5Cevil.com` redirect (`COOP`, `CORP`, `X-Powered-By` removed, `//evil.com` & `/%5Cevil.com` safe, all 9 `M-05` routes `401`, `/api/mobile/otp/*` `400`, `X-Forwarded-Host` spoof `403`, `sec-fetch-site: none` `403`).
+- **Android release build (`.\gradlew.bat :app:assembleRelease`):** `BUILD SUCCESSFUL in 2m 22s` (lintVitalRelease passed).
+
+### Still Open (Requires Major Refactor, Legal Input, or Dedicated PR)
+- **C-05 (remaining):** Breaking major upgrades remain open in `credbud_ecosystem` (`next@14.2.35 → 15/16`, `firebase@10 → 13`, `zod@3 → 4`, `firebase-admin@14`). Stage on a dedicated migration branch.
+- **C-04 (architecture):** Loan/repayment/coin math and eligibility still exist locally in `CreditbuddyViewModel.kt` (currently gated as **Coming Soon** in pre-launch UI and blocked from Firestore writes by `firestore.rules`). Move lending/coin state transitions to server APIs/Cloud Functions with idempotency keys before enabling live borrowing.
+- **H-01 (remaining):** No production release keystore exists yet, and `isMinifyEnabled = false` remains until R8 rules are device-tested.
+- **H-02 / C-02 / H-03 (activation):** `WhatsAppOtpRepository.serverBaseUrl` is intentionally blank until `credbud-panel` is deployed over HTTPS; `PlayReviewAccount.kt` still keeps client-side review credentials until `PLAY_REVIEW_PHONE` + `PLAY_REVIEW_OTP` are set on the deployed server.
+- **H-05:** Renflair WhatsApp API itself only accepts GET query params (`?API=...`); migrate to a header-authenticated POST provider (e.g., MSG91/Twilio) when scaling.
+- **H-09 (remaining):** `creditbuddy_local.db` is still unencrypted SQLite (consider SQLCipher + Android Keystore key before storing real KYC).
+- **H-11 (compliance):** In-app/web Account Deletion workflow, DPDP notice/consent gating before `Telemetry.init()`, and verified legal entity / GRO contact details (replacing `"1800-CRED-BUDDY"`) are still required before public launch / real lending.
+- **M-02 (distributed rate limit):** Rate limits & email cooldowns are still in-memory `Map`s; move to Firestore counters or Upstash Redis when deploying serverless / multi-instance.
+- **M-03 / M-09 / M-12 (defense-in-depth):** `EncryptedSharedPreferences` for security toggles, Firebase App Check (Play Integrity), idle session timeout enforcement, and nonce-based CSP (post-Next 15/16 upgrade) remain open.
+- **L-05 (remaining):** `functions/package-lock.json` missing; `evaluateAlertRulesEveryMinute` is a no-op pending finalized alert schema.
+
+### Not Verified
+1. **Live deployed Firestore rules & composite indexes on `creditbuddy-main`** (CLI returned HTTP 403 earlier).
+2. **Firestore Emulator rule tests** (not executed in this environment; verify in Firebase Console Rules Playground or local emulator before launch).
+3. **Firebase Console / GCP settings** (App Check, Authorized domains, email enumeration protection, billing budget alerts, API key Android SHA-1 / HTTP referrer restrictions).
+4. **GitHub repository visibility, branch protection, and secret scanning.**
+5. **Production reverse proxy header sanitization** (`X-Forwarded-Host` / `X-Forwarded-For`).
+6. **External scanners** (`gitleaks`, `trufflehog`, `semgrep`) unavailable locally.
+7. **On-device runtime QA** of the freshly built `app-release.apk` (install, Google Sign-In, pre-launch home/borrow/earn/learn UX, logout wipe, CSV/PDF export sharing).
+
+### Manual Steps Required From You
+1. **Rotate compromised/shared keys immediately:** rotate the **Renflair API key** (was committed in `0979f71`), rotate the **Resend API key** (shared in chat earlier), update `credbud_ecosystem/.env.local` (never commit/chat), and consider scrubbing `0979f71` with `git filter-repo` if the repo is ever shared.
+2. **Publish `firestore.rules`** from `credbud_ecosystem/firestore.rules` (or `credbud_app/firestore.rules`) in Firebase Console → Firestore → Rules (or grant IAM / `firebase login --reauth` and deploy).
+3. **Push commits to GitHub** in your interactive terminal (non-interactive shell cannot open Git Credential Manager): push `main` (`9269943`) and `security-audit` in both repos.
+4. **Deploy `credbud-panel` over HTTPS**, set `MFA_ENCRYPTION_KEY`, `SESSION_COOKIE_SECRET`, `PLAY_REVIEW_PHONE`, `PLAY_REVIEW_OTP`, and `TRUST_PROXY=true` (only if your host sanitizes forwarded headers), then set `WhatsAppOtpRepository.serverBaseUrl` to that HTTPS origin and remove `PlayReviewAccount.REVIEWER_OTP` from the APK.
+5. **Regenerate dashboard recovery backup codes** in `/settings` (existing pre-HMAC SHA-256 hashes no longer match the new HMAC-SHA256 verification).
+6. **Create an out-of-repo Android release keystore**, configure `keystore.properties` locally (git-ignored) or CI secrets (`RELEASE_*`), then enable & test R8 (`isMinifyEnabled = true`) on a real device.
+7. **Configure GCP / Firebase Console protections:** restrict Firebase API keys by package name + SHA-1 / HTTP referrer, enable App Check (Play Integrity) after SDK integration, enable email enumeration protection, and set billing budget alerts.
+8. **Schedule staged dependency PR** for `next@15/16`, `firebase@13`, `firebase-admin@14`, and `zod@4`.
