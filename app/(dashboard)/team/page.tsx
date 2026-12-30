@@ -68,6 +68,10 @@ interface AuditorDetail {
 
 type TeamTab = "directory" | "invites" | "roles";
 
+const TEAM_PANEL_URL = (
+  process.env.NEXT_PUBLIC_DASHBOARD_URL?.trim() || "https://panel.creditbuddy.org.in"
+).replace(/\/+$/, "") + "/";
+
 function initials(name: string, email: string): string {
   const src = (name || email || "A").trim();
   const parts = src.split(/\s+/).filter(Boolean);
@@ -88,6 +92,7 @@ export default function AdminTeamPage() {
   const [showInvite, setShowInvite] = useState(false);
   const [createdInvite, setCreatedInvite] = useState<{ url: string; emailSent: boolean; email: string } | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [copiedPanelUrl, setCopiedPanelUrl] = useState(false);
   const [error, setError] = useState("");
 
   // Invite form
@@ -553,7 +558,38 @@ export default function AdminTeamPage() {
 
       {/* INVITES TAB */}
       {tab === "invites" && (
-        <div className="rounded-xl border border-border bg-surface p-6 space-y-4">
+        <div className="space-y-4">
+          <div className="rounded-xl border border-border bg-surface p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1 min-w-0">
+              <h2 className="font-display text-sm font-bold">Panel sign-in link</h2>
+              <p className="text-xs text-text-muted">
+                Share this URL with already-invited members. New members must join via a single-use invite link.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+              <input
+                readOnly
+                aria-label="Panel sign-in URL"
+                value={TEAM_PANEL_URL}
+                className="flex-1 sm:w-72 font-mono text-xs px-3 py-2 rounded-lg border border-border bg-surface-elevated text-text-primary"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(TEAM_PANEL_URL);
+                  setCopiedPanelUrl(true);
+                  toast.success("Panel link copied");
+                  setTimeout(() => setCopiedPanelUrl(false), 2000);
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-semibold shrink-0"
+              >
+                {copiedPanelUrl ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                {copiedPanelUrl ? "Copied" : "Copy link"}
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-border bg-surface p-6 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-display text-base font-bold">Pending invitations</h2>
@@ -608,6 +644,7 @@ export default function AdminTeamPage() {
               ))}
             </div>
           )}
+          </div>
         </div>
       )}
 

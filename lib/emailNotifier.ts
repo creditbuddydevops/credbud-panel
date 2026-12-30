@@ -28,8 +28,8 @@ function escapeHtml(raw: string): string {
 }
 
 function getBaseDashboardUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_DASHBOARD_URL?.replace(/\/$/, "");
-  return configured || "http://localhost:3000";
+  const configured = process.env.NEXT_PUBLIC_DASHBOARD_URL?.trim().replace(/\/+$/, "");
+  return configured || "https://panel.creditbuddy.org.in";
 }
 
 function shouldSendWithCooldown(key: string, cooldownMs: number): boolean {

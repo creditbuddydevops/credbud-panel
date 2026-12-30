@@ -431,10 +431,9 @@ export async function sendEmailViaResend(params: {
   }
 }
 
-export function getInviteBaseUrl(req: NextRequest): string {
-  const configured = process.env.NEXT_PUBLIC_DASHBOARD_URL?.replace(/\/$/, "");
-  if (configured) return configured;
-  const proto = req.headers.get("x-forwarded-proto") || req.nextUrl.protocol.replace(":", "") || "https";
-  const host = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim() || req.headers.get("host") || req.nextUrl.host;
-  return `${proto}://${host}`;
+export const DEFAULT_DASHBOARD_URL = "https://panel.creditbuddy.org.in";
+
+export function getInviteBaseUrl(_req?: NextRequest): string {
+  const configured = process.env.NEXT_PUBLIC_DASHBOARD_URL?.trim().replace(/\/+$/, "");
+  return configured || DEFAULT_DASHBOARD_URL;
 }
