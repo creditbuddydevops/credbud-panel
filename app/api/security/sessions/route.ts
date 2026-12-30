@@ -1,8 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { clearSessionCacheForUid, requireSession } from "@/lib/auth";
-import { isEmailOtpConfigured } from "@/lib/auditor";
-import { generateBackupCodes, hashBackupCode } from "@/lib/mfaCrypto";
-import { safeErrorMessage, sanitizeDocId, writeAuditLog } from "@/lib/security";
+import { isEmailOtpConfigured, verifyOtpChallenge } from "@/lib/auditor";
+import { decryptSecret, generateBackupCodes, hashBackupCode } from "@/lib/mfaCrypto";
+import { verifyTotpToken } from "@/lib/totp";
+import { sendDirectEmail } from "@/lib/emailNotifier";
+import {
+  checkRateLimit,
+  safeErrorMessage,
+  sanitizeDocId,
+  timingSafeEqualStr,
+  writeAuditLog,
+} from "@/lib/security";
+
+const RegenBackupSchema = z.object({
+  method: z.enum(["totp", "email", "backup"]),
+  code: z.string().min(6).max(16),
+});
 
 export async function GET(req: NextRequest) {
   const auth = await requireSession(req);
@@ -68,16 +82,78 @@ export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
   if (auth.response) return auth.response;
 
+  // H-08 fix: rate-limit and require step-up 2FA verification before regenerating recovery codes
+  const rl = checkRateLimit(`backup-regen:${auth.session.uid}`, 3, 60 * 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many recovery code regeneration attempts. Try again in an hour." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
   try {
-    const backupCodes = generateBackupCodes(8);
-    const hashes = backupCodes.map((c) => hashBackupCode(auth.session.uid, c));
+    const raw = await req.json().catch(() => ({}));
+    const parsed = RegenBackupSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Re-verify with your authenticator app, email OTP, or an existing backup code." },
+        { status: 400 }
+      );
+    }
 
     const { adminDb } = await import("@/lib/firebaseAdmin");
     const db = adminDb();
-    await db.collection("auditor_secrets").doc(auth.session.uid).set(
-      { backupCodeHashes: hashes },
-      { merge: true }
-    );
+    const secretRef = db.collection("auditor_secrets").doc(auth.session.uid);
+    const secSnap = await secretRef.get();
+    const sec = secSnap.data() || {};
+
+    let verified = false;
+    if (parsed.data.method === "totp") {
+      if (!sec.totpEnabled || !sec.encTotpSecret) {
+        return NextResponse.json({ error: "Authenticator app is not enabled." }, { status: 400 });
+      }
+      const plain = decryptSecret(String(sec.encTotpSecret));
+      verified = Boolean(plain && verifyTotpToken(parsed.data.code.trim(), plain));
+      if (verified) {
+        const currentStep = Math.floor(Date.now() / 30_000);
+        const replayed = await db.runTransaction(async (tx) => {
+          const fresh = (await tx.get(secretRef)).data() || {};
+          if (Number(fresh.lastTotpStep || 0) >= currentStep) return true;
+          tx.set(secretRef, { lastTotpStep: currentStep }, { merge: true });
+          return false;
+        });
+        if (replayed) {
+          return NextResponse.json(
+            { error: "This authenticator code was already used. Wait for the next code." },
+            { status: 400 }
+          );
+        }
+      }
+    } else if (parsed.data.method === "email") {
+      const otpCheck = await verifyOtpChallenge({
+        uid: auth.session.uid,
+        purpose: "email_2fa",
+        code: parsed.data.code.trim(),
+        expectedTarget: auth.session.email,
+      });
+      verified = otpCheck.valid;
+      if (!verified) {
+        return NextResponse.json({ error: otpCheck.message }, { status: 400 });
+      }
+    } else if (parsed.data.method === "backup") {
+      const hashes: string[] = Array.isArray(sec.backupCodeHashes) ? sec.backupCodeHashes : [];
+      const candidate = hashBackupCode(auth.session.uid, parsed.data.code);
+      verified = hashes.some((h) => timingSafeEqualStr(h, candidate));
+    }
+
+    if (!verified) {
+      return NextResponse.json({ error: "Step-up verification failed." }, { status: 403 });
+    }
+
+    const backupCodes = generateBackupCodes(8);
+    const hashes = backupCodes.map((c) => hashBackupCode(auth.session.uid, c));
+
+    await secretRef.set({ backupCodeHashes: hashes }, { merge: true });
     await db.collection("auditor").doc(auth.session.uid).set(
       { mfa: { backupCodesRemaining: hashes.length }, updatedAt: new Date().toISOString() },
       { merge: true }
@@ -87,9 +163,25 @@ export async function POST(req: NextRequest) {
       actor: auth.session,
       action: "auth.backup_codes_regenerated",
       target: `auditor:${auth.session.uid}`,
-      summary: "Regenerated 8 single-use recovery backup codes",
+      summary: `Regenerated 8 single-use recovery backup codes (re-auth via ${parsed.data.method})`,
       req,
     });
+
+    if (auth.session.email) {
+      void sendDirectEmail({
+        to: auth.session.email,
+        severity: "warning",
+        subject: "[Creditbuddy Security] Recovery backup codes regenerated",
+        heading: "Your recovery backup codes were rotated",
+        summary: "8 fresh single-use backup codes were generated for your dashboard account. All previous backup codes are now invalid.",
+        details: [
+          { label: "Verified via", value: parsed.data.method },
+          { label: "Time", value: new Date().toISOString() },
+        ],
+        ctaLabel: "Review active sessions",
+        ctaPath: "/settings",
+      });
+    }
 
     return NextResponse.json({ backupCodes });
   } catch (err) {

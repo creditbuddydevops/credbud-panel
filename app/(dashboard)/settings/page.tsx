@@ -37,6 +37,10 @@ export default function SettingsPage() {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [showReauth, setShowReauth] = useState(false);
+  const [reauthMethod, setReauthMethod] = useState<"totp" | "email" | "backup">("totp");
+  const [reauthCode, setReauthCode] = useState("");
+  const [reauthBusy, setReauthBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -44,6 +48,13 @@ export default function SettingsPage() {
     try {
       const res = await apiFetch<{ data: SecurityState }>("/api/security/sessions");
       setState(res.data);
+      if (res.data.mfa.totpEnabled) {
+        setReauthMethod("totp");
+      } else if (res.data.mfa.emailOtpEnabled) {
+        setReauthMethod("email");
+      } else {
+        setReauthMethod("backup");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load security settings.");
     } finally {
@@ -55,16 +66,44 @@ export default function SettingsPage() {
     load();
   }, []);
 
-  const regenerateCodes = async () => {
+  const sendReauthEmailCode = async () => {
+    setReauthBusy(true);
+    try {
+      const res = await fetch("/api/auth/2fa/send-email-otp", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not send email code");
+      toast.success(data.message || "Verification code sent to your email");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to send email code");
+    } finally {
+      setReauthBusy(false);
+    }
+  };
+
+  const regenerateCodes = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!reauthCode.trim()) {
+      toast.error("Enter a verification code first");
+      return;
+    }
+    setReauthBusy(true);
     try {
       const res = await apiFetch<{ backupCodes: string[] }>("/api/security/sessions", {
         method: "POST",
+        body: JSON.stringify({ method: reauthMethod, code: reauthCode.trim() }),
       });
       setBackupCodes(res.backupCodes);
+      setShowReauth(false);
+      setReauthCode("");
       await load();
       toast.success("8 new recovery codes generated");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not regenerate codes");
+    } finally {
+      setReauthBusy(false);
     }
   };
 
@@ -151,12 +190,67 @@ export default function SettingsPage() {
             </Link>
             <button
               type="button"
-              onClick={regenerateCodes}
+              onClick={() => setShowReauth((prev) => !prev)}
               className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-surface-elevated text-xs font-semibold"
             >
               Regenerate backup codes
             </button>
           </div>
+
+          {showReauth && (
+            <form
+              onSubmit={regenerateCodes}
+              className="rounded-xl border border-border bg-surface-elevated p-4 space-y-3 text-xs"
+            >
+              <p className="font-semibold text-text-primary">
+                Confirm identity before rotating recovery codes
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {(["totp", "email", "backup"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => {
+                      setReauthMethod(m);
+                      setReauthCode("");
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border font-mono text-[11px] ${
+                      reauthMethod === m
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-surface border-border text-text-muted"
+                    }`}
+                  >
+                    {m === "totp" ? "Authenticator" : m === "email" ? "Email OTP" : "Backup code"}
+                  </button>
+                ))}
+                {reauthMethod === "email" && (
+                  <button
+                    type="button"
+                    disabled={reauthBusy}
+                    onClick={sendReauthEmailCode}
+                    className="px-2.5 py-1 rounded-lg border border-border bg-surface text-[11px] font-semibold"
+                  >
+                    Send email code
+                  </button>
+                )}
+              </div>
+              <div className="flex gap-2">
+                <input
+                  value={reauthCode}
+                  onChange={(e) => setReauthCode(e.target.value)}
+                  placeholder={reauthMethod === "backup" ? "ABCD-1234" : "6-digit code"}
+                  className="flex-1 rounded-lg border border-border bg-surface px-3 py-2 font-mono text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={reauthBusy || reauthCode.trim().length < 6}
+                  className="px-3 py-2 rounded-lg bg-primary text-primary-foreground font-semibold disabled:opacity-50"
+                >
+                  {reauthBusy ? "Verifying..." : "Rotate codes"}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
 
         {/* Server security readiness */}
