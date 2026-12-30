@@ -110,6 +110,7 @@ export const AppConfigSchema = z.object({
   homeSponsorSubtitle: z.string().max(160).default(""),
   homeSponsorCta: z.string().max(40).default("View offer"),
   homeSponsorUrl: SafeUrlString,
+  homeSponsorImageUrl: SafeUrlString,
   homeSponsorEnabled: z.boolean().default(false),
   supportEmail: z.string().email().optional().or(z.literal("")),
   supportPhone: z.string().max(20).optional().or(z.literal("")),
@@ -138,6 +139,8 @@ export const FestivalSchema = z.object({
   ctaText: z.string().max(40).default(""),
   ctaRoute: z.string().max(80).default(""),
   walletTag: z.string().max(28).default(""),
+  heroImageUrl: SafeUrlString,
+  walletArtUrl: SafeUrlString,
 });
 
 export const BannerSchema = z.object({

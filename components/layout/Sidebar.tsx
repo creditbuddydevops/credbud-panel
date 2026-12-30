@@ -40,6 +40,7 @@ import {
   Gift,
   BookOpen,
   MessageSquareWarning,
+  Image as ImageIcon,
 } from "lucide-react";
 import { useUiStore } from "@/store/useUiStore";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
@@ -68,6 +69,7 @@ const navSections: NavSection[] = [
       { title: "Borrow", href: "/control/borrow", icon: WalletCards },
       { title: "Earn & Rewards", href: "/control/earn", icon: Gift },
       { title: "Learn Academy", href: "/control/learn", icon: BookOpen },
+      { title: "Media & R2", href: "/media", icon: ImageIcon },
       { title: "Complaints", href: "/control/complaints", icon: MessageSquareWarning },
     ],
   },

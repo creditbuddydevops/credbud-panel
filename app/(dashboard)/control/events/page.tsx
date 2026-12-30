@@ -10,6 +10,7 @@ import {
   Smartphone,
   Check,
   AlertCircle,
+  Image as ImageIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/apiFetch";
@@ -18,6 +19,7 @@ import {
   FESTIVAL_PRESETS,
   type AppConfig,
 } from "@/lib/controlDefaults";
+import { MediaPickerModal } from "@/components/media/MediaPickerModal";
 
 interface FestivalRow {
   id: string;
@@ -38,6 +40,8 @@ interface FestivalRow {
   ctaText: string;
   ctaRoute: string;
   walletTag: string;
+  heroImageUrl?: string;
+  walletArtUrl?: string;
 }
 
 const EMPTY_FESTIVAL: Omit<FestivalRow, "id"> = {
@@ -58,6 +62,8 @@ const EMPTY_FESTIVAL: Omit<FestivalRow, "id"> = {
   ctaText: "Explore",
   ctaRoute: "earn",
   walletTag: "SPECIAL",
+  heroImageUrl: "",
+  walletArtUrl: "",
 };
 
 export default function EventsControlPage() {
@@ -69,6 +75,7 @@ export default function EventsControlPage() {
   const [savingConfig, setSavingConfig] = useState(false);
   const [savingFestival, setSavingFestival] = useState(false);
   const [error, setError] = useState("");
+  const [pickerField, setPickerField] = useState<"heroImageUrl" | "walletArtUrl" | null>(null);
 
   const loadAll = async () => {
     setLoading(true);
@@ -487,6 +494,45 @@ export default function EventsControlPage() {
                   </div>
                 ))}
               </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Festival hero artwork (R2, 16:9)</label>
+                <div className="flex gap-2">
+                  <input
+                    value={draft.heroImageUrl || ""}
+                    onChange={(e) => setDraft({ ...draft, heroImageUrl: e.target.value })}
+                    placeholder="https://..."
+                    className="min-w-0 flex-1 font-mono rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPickerField("heroImageUrl")}
+                    className="px-2.5 py-2 rounded-xl border border-border bg-surface-elevated hover:border-brand-lime shrink-0"
+                    title="Upload or pick hero image"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium">Wallet card skin (R2, 1.58:1)</label>
+                <div className="flex gap-2">
+                  <input
+                    value={draft.walletArtUrl || ""}
+                    onChange={(e) => setDraft({ ...draft, walletArtUrl: e.target.value })}
+                    placeholder="https://..."
+                    className="min-w-0 flex-1 font-mono rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setPickerField("walletArtUrl")}
+                    className="px-2.5 py-2 rounded-xl border border-border bg-surface-elevated hover:border-brand-lime shrink-0"
+                    title="Upload or pick wallet skin"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2">
@@ -660,6 +706,20 @@ export default function EventsControlPage() {
           </div>
         )}
       </div>
+
+      <MediaPickerModal
+        open={pickerField !== null}
+        onClose={() => setPickerField(null)}
+        defaultFolder={pickerField === "walletArtUrl" ? "wallet" : "festivals"}
+        defaultPresetId={pickerField === "walletArtUrl" ? "wallet_card" : "banner_16_9"}
+        acceptKinds={["image"]}
+        title={pickerField === "walletArtUrl" ? "Wallet card skin (1.58:1)" : "Festival hero artwork (16:9)"}
+        onSelect={(asset) => {
+          if (pickerField) {
+            setDraft((d) => ({ ...d, [pickerField]: asset.url }));
+          }
+        }}
+      />
     </div>
   );
 }

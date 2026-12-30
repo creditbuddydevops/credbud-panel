@@ -28,6 +28,7 @@ export const DEFAULT_APP_CONFIG: AppConfig = {
   homeSponsorSubtitle: "",
   homeSponsorCta: "View offer",
   homeSponsorUrl: "",
+  homeSponsorImageUrl: "",
   homeSponsorEnabled: false,
   supportEmail: "support@creditbuddy.in",
   supportPhone: "",

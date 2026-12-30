@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Plus, Trash2, BookOpen, AlertCircle } from "lucide-react";
+import { Plus, Trash2, BookOpen, AlertCircle, Image as ImageIcon } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/apiFetch";
+import { MediaPickerModal } from "@/components/media/MediaPickerModal";
 
 interface QuizQuestion {
   question: string;
@@ -47,6 +48,7 @@ export default function LearnControlPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   const load = async () => {
     setError("");
@@ -264,13 +266,23 @@ export default function LearnControlPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-xs font-medium">Cover URL (optional)</label>
-            <input
-              value={draft.coverUrl}
-              onChange={(e) => setDraft({ ...draft, coverUrl: e.target.value })}
-              placeholder="https://..."
-              className="w-full font-mono rounded-xl border border-border bg-surface-elevated px-3 py-2 text-sm"
-            />
+            <label className="text-xs font-medium">Cover image (R2)</label>
+            <div className="flex gap-2">
+              <input
+                value={draft.coverUrl}
+                onChange={(e) => setDraft({ ...draft, coverUrl: e.target.value })}
+                placeholder="https://..."
+                className="min-w-0 flex-1 font-mono rounded-xl border border-border bg-surface-elevated px-3 py-2 text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => setPickerOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl border border-border bg-surface-elevated hover:border-brand-lime text-xs font-semibold shrink-0"
+                title="Upload or pick cover from R2"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 
@@ -449,6 +461,16 @@ export default function LearnControlPage() {
           </div>
         )}
       </div>
+
+      <MediaPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        defaultFolder="learn"
+        defaultPresetId="banner_16_9"
+        acceptKinds={["image"]}
+        title="Lesson cover image (R2)"
+        onSelect={(asset) => setDraft((d) => ({ ...d, coverUrl: asset.url }))}
+      />
     </div>
   );
 }
