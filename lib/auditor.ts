@@ -275,29 +275,50 @@ export async function createOtpChallenge(params: {
   target: string;
 }): Promise<{ ok: boolean; code?: string; message?: string }> {
   const { adminDb } = await import("./firebaseAdmin");
+  const db = adminDb();
   const keyHash = sha256Hex(`${params.uid}:${params.purpose}`);
-  const ref = adminDb().collection("auditor_otps").doc(keyHash);
-  const existing = await ref.get();
-
-  if (existing.exists) {
-    const sentAt = Number(existing.data()?.sentAtMs || 0);
-    if (Date.now() - sentAt < OTP_COOLDOWN_MS) {
-      return { ok: false, message: "Wait 30 seconds before requesting another code." };
-    }
-  }
-
+  const ref = db.collection("auditor_otps").doc(keyHash);
   const code = crypto.randomInt(100000, 1000000).toString();
-  await ref.set({
-    uid: params.uid,
-    purpose: params.purpose,
-    targetHash: sha256Hex(params.target.toLowerCase().trim()),
-    hash: hashOtp(`${params.uid}:${params.purpose}`, code),
-    attempts: 0,
-    sentAtMs: Date.now(),
-    expiresAtMs: Date.now() + OTP_TTL_MS,
-  });
+  const targetHash = sha256Hex(params.target.toLowerCase().trim());
+  const now = Date.now();
 
-  return { ok: true, code };
+  return db.runTransaction(async (tx) => {
+    const existing = await tx.get(ref);
+    let priorAttempts = 0;
+    let windowExpiresAtMs = now + OTP_TTL_MS;
+
+    if (existing.exists) {
+      const d = existing.data() || {};
+      const sentAt = Number(d.sentAtMs || 0);
+      if (now - sentAt < OTP_COOLDOWN_MS) {
+        return { ok: false, message: "Wait 30 seconds before requesting another code." };
+      }
+      const existingExp = Number(d.expiresAtMs || 0);
+      if (now < existingExp) {
+        // M-04 fix: preserve cumulative attempt count across resends within the same active TTL window
+        priorAttempts = Number(d.attempts || 0);
+        if (priorAttempts >= OTP_MAX_ATTEMPTS) {
+          return {
+            ok: false,
+            message: "Too many incorrect attempts. Wait for the verification window to expire.",
+          };
+        }
+        windowExpiresAtMs = existingExp;
+      }
+    }
+
+    tx.set(ref, {
+      uid: params.uid,
+      purpose: params.purpose,
+      targetHash,
+      hash: hashOtp(`${params.uid}:${params.purpose}`, code),
+      attempts: priorAttempts,
+      sentAtMs: now,
+      expiresAtMs: windowExpiresAtMs,
+    });
+
+    return { ok: true, code };
+  });
 }
 
 export async function clearOtpChallenge(
@@ -317,36 +338,49 @@ export async function verifyOtpChallenge(params: {
   uid: string;
   purpose: "email_2fa" | "mobile_2fa";
   code: string;
-}): Promise<{ valid: boolean; message: string }> {
+  expectedTarget?: string;
+}): Promise<{ valid: boolean; message: string; targetHash?: string }> {
   const { adminDb } = await import("./firebaseAdmin");
+  const db = adminDb();
   const keyHash = sha256Hex(`${params.uid}:${params.purpose}`);
-  const ref = adminDb().collection("auditor_otps").doc(keyHash);
-  const snap = await ref.get();
-
-  if (!snap.exists) {
-    return { valid: false, message: "No active verification code. Request a new code." };
-  }
-
-  const d = snap.data() || {};
-  if (Date.now() > Number(d.expiresAtMs || 0)) {
-    await ref.delete();
-    return { valid: false, message: "Code expired. Request a new code." };
-  }
-
-  const attempts = Number(d.attempts || 0);
-  if (attempts >= OTP_MAX_ATTEMPTS) {
-    await ref.delete();
-    return { valid: false, message: "Too many incorrect attempts. Request a new code." };
-  }
-
+  const ref = db.collection("auditor_otps").doc(keyHash);
   const candidate = hashOtp(`${params.uid}:${params.purpose}`, params.code);
-  if (!timingSafeEqualStr(String(d.hash || ""), candidate)) {
-    await ref.set({ attempts: attempts + 1 }, { merge: true });
-    return { valid: false, message: "Incorrect verification code." };
-  }
+  const expectedTargetHash = params.expectedTarget
+    ? sha256Hex(params.expectedTarget.toLowerCase().trim())
+    : undefined;
 
-  await ref.delete();
-  return { valid: true, message: "Verified." };
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) {
+      return { valid: false, message: "No active verification code. Request a new code." };
+    }
+
+    const d = snap.data() || {};
+    if (Date.now() > Number(d.expiresAtMs || 0)) {
+      tx.delete(ref);
+      return { valid: false, message: "Code expired. Request a new code." };
+    }
+
+    const attempts = Number(d.attempts || 0);
+    if (attempts >= OTP_MAX_ATTEMPTS) {
+      tx.delete(ref);
+      return { valid: false, message: "Too many incorrect attempts. Request a new code." };
+    }
+
+    const storedTargetHash = String(d.targetHash || "");
+    if (expectedTargetHash && (!storedTargetHash || !timingSafeEqualStr(storedTargetHash, expectedTargetHash))) {
+      tx.set(ref, { attempts: attempts + 1 }, { merge: true });
+      return { valid: false, message: "Verification target mismatch. Request a new code." };
+    }
+
+    if (!timingSafeEqualStr(String(d.hash || ""), candidate)) {
+      tx.set(ref, { attempts: attempts + 1 }, { merge: true });
+      return { valid: false, message: "Incorrect verification code." };
+    }
+
+    tx.delete(ref);
+    return { valid: true, message: "Verified.", targetHash: storedTargetHash };
+  });
 }
 
 export function isEmailOtpConfigured(): boolean {

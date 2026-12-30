@@ -1,19 +1,28 @@
 import crypto from "crypto";
 import { timingSafeEqualStr } from "./security";
 
+let warnedMissingMfaKey = false;
+
 function deriveKey(purpose: string): Buffer {
-  const secret =
-    process.env.MFA_ENCRYPTION_KEY ||
-    process.env.SESSION_COOKIE_SECRET ||
-    "";
+  const mfaKey = process.env.MFA_ENCRYPTION_KEY || "";
+  const fallbackKey = process.env.SESSION_COOKIE_SECRET || "";
+  if (process.env.NODE_ENV === "production" && mfaKey.length < 32) {
+    throw new Error("Dedicated MFA_ENCRYPTION_KEY (min 32 chars) is required in production.");
+  }
+  const secret = mfaKey || fallbackKey;
 
   if (!secret || secret.length < 16) {
-    throw new Error("SESSION_COOKIE_SECRET (min 16 chars) is required for MFA cryptography.");
+    throw new Error("MFA_ENCRYPTION_KEY or SESSION_COOKIE_SECRET (min 16 chars) is required for MFA cryptography.");
+  }
+
+  if (!mfaKey && !warnedMissingMfaKey) {
+    warnedMissingMfaKey = true;
+    console.warn("[mfaCrypto] MFA_ENCRYPTION_KEY is unset; falling back to domain-separated SESSION_COOKIE_SECRET. Configure a dedicated 32-byte MFA_ENCRYPTION_KEY.");
   }
 
   return crypto
-    .createHash("sha256")
-    .update(`${purpose}:${secret}`, "utf8")
+    .createHmac("sha256", secret)
+    .update(`credbud-mfa:${purpose}`, "utf8")
     .digest();
 }
 
@@ -87,11 +96,19 @@ export function generateBackupCodes(count = 8): string[] {
 
 export function hashBackupCode(uid: string, code: string): string {
   const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, "");
-  return crypto.createHash("sha256").update(`backup:${uid}:${normalized}`, "utf8").digest("hex");
+  const key = deriveKey("backup-code-hmac");
+  return crypto
+    .createHmac("sha256", key)
+    .update(`backup:${uid}:${normalized}`, "utf8")
+    .digest("hex");
 }
 
 export function hashOtp(scope: string, code: string): string {
-  return crypto.createHash("sha256").update(`otp:${scope}:${code.trim()}`, "utf8").digest("hex");
+  const key = deriveKey("otp-hmac");
+  return crypto
+    .createHmac("sha256", key)
+    .update(`otp:${scope}:${code.trim()}`, "utf8")
+    .digest("hex");
 }
 
 export function generateTokenHex(bytes = 32): string {

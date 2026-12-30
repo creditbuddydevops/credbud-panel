@@ -36,30 +36,41 @@ export async function POST(req: NextRequest) {
     const { adminDb } = await import("@/lib/firebaseAdmin");
     const db = adminDb();
     const ref = db.collection("auditor_secrets").doc(auth.session.uid);
-    const snap = await ref.get();
-    const hashes: string[] = Array.isArray(snap.data()?.backupCodeHashes)
-      ? snap.data()!.backupCodeHashes
-      : [];
-
-    if (hashes.length === 0) {
-      return NextResponse.json({ error: "No recovery codes available for this account" }, { status: 400 });
-    }
-
+    const auditorRef = db.collection("auditor").doc(auth.session.uid);
     const candidate = hashBackupCode(auth.session.uid, parsed.data.code);
-    const matchIndex = hashes.findIndex((h) => timingSafeEqualStr(h, candidate));
-    if (matchIndex === -1) {
-      return NextResponse.json({ error: "Invalid or already used recovery code" }, { status: 400 });
-    }
 
-    const remaining = hashes.filter((_, idx) => idx !== matchIndex);
-    await ref.set({ backupCodeHashes: remaining }, { merge: true });
-    await db.collection("auditor").doc(auth.session.uid).set(
-      {
-        mfa: { backupCodesRemaining: remaining.length },
-        updatedAt: new Date().toISOString(),
-      },
-      { merge: true }
-    );
+    // M-04 fix: atomically verify and consume single-use backup code inside a transaction
+    const txResult = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const hashes: string[] = Array.isArray(snap.data()?.backupCodeHashes)
+        ? snap.data()!.backupCodeHashes
+        : [];
+      if (hashes.length === 0) {
+        return { ok: false as const, status: 400, error: "No recovery codes available for this account" };
+      }
+
+      const matchIndex = hashes.findIndex((h) => timingSafeEqualStr(h, candidate));
+      if (matchIndex === -1) {
+        return { ok: false as const, status: 400, error: "Invalid or already used recovery code" };
+      }
+
+      const remaining = hashes.filter((_, idx) => idx !== matchIndex);
+      tx.set(ref, { backupCodeHashes: remaining }, { merge: true });
+      tx.set(
+        auditorRef,
+        {
+          mfa: { backupCodesRemaining: remaining.length },
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+      return { ok: true as const, remainingCount: remaining.length };
+    });
+
+    if (!txResult.ok) {
+      return NextResponse.json({ error: txResult.error }, { status: txResult.status });
+    }
+    const remainingCount = txResult.remainingCount;
 
     const mfaSession = await createMfaSession({
       uid: auth.session.uid,
@@ -73,13 +84,13 @@ export async function POST(req: NextRequest) {
       actor: auth.session,
       action: "auth.2fa_backup_code_used",
       target: `auditor:${auth.session.uid}`,
-      summary: `Consumed recovery backup code (${remaining.length} remaining)`,
+      summary: `Consumed recovery backup code (${remainingCount} remaining)`,
       req,
     });
 
     const response = NextResponse.json({
       success: true,
-      backupCodesRemaining: remaining.length,
+      backupCodesRemaining: remainingCount,
     });
     response.cookies.set(MFA_COOKIE_NAME, mfaSession.cookieValue, {
       httpOnly: true,
