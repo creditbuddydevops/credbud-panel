@@ -66,7 +66,9 @@ export function middleware(request: NextRequest) {
     pathname === "/api/team/invite" ||
     pathname === "/api/team/invite/accept" ||
     pathname === "/api/health-check" ||
-    pathname === "/api/ingest";
+    pathname === "/api/ingest" ||
+    pathname === "/api/mobile/otp/send" ||
+    pathname === "/api/mobile/otp/verify";
 
   if (isPublicRoute) {
     return applySecurityHeaders(NextResponse.next());
