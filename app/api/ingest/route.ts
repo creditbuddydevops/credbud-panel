@@ -77,6 +77,31 @@ export async function POST(req: NextRequest) {
     });
     await batchOp.commit();
 
+    // Fire cooldown-deduped automated email for FATAL crashes
+    const fatalLog = processed.find((item) => item.level === "FATAL");
+    if (fatalLog) {
+      const { sendAlertEmailToRoles } = await import("@/lib/emailNotifier");
+      const key = fatalLog.fingerprint || fatalLog.exception || fatalLog.message.slice(0, 40);
+      void sendAlertEmailToRoles({
+        roles: ["Owner", "Admin", "Developer"],
+        severity: "critical",
+        subject: `[Creditbuddy] Fatal crash detected (${fatalLog.appVersion || "android"})`,
+        heading: "Fatal crash reported by mobile client",
+        summary: "A FATAL telemetry event was ingested from the Android app. Review the stack trace and affected version.",
+        details: [
+          { label: "Exception", value: String(fatalLog.exception || fatalLog.message.slice(0, 140)) },
+          { label: "Fingerprint", value: String(fatalLog.fingerprint || "none") },
+          { label: "App version", value: String(fatalLog.appVersion || "unknown") },
+          { label: "Device", value: String(fatalLog.device || "unknown") },
+          { label: "Batch size", value: `${processed.length} event(s)` },
+        ],
+        ctaLabel: "Inspect crash logs",
+        ctaPath: "/errors",
+        cooldownKey: `fatal:${key}`,
+        cooldownMs: 15 * 60_000,
+      });
+    }
+
     return NextResponse.json({
       success: true,
       processedCount: processed.length,

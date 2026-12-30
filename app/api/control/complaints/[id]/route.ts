@@ -56,6 +56,24 @@ export async function PATCH(
       req,
     });
 
+    if (parsed.data.priority === "urgent" && before?.priority !== "urgent") {
+      const { sendAlertEmailToRoles } = await import("@/lib/emailNotifier");
+      void sendAlertEmailToRoles({
+        roles: ["Owner", "Admin", "Support"],
+        severity: "warning",
+        subject: `[Urgent complaint] ${String(before?.subject || id).slice(0, 80)}`,
+        heading: "Complaint escalated to urgent",
+        summary: "A support ticket was marked urgent and needs immediate attention.",
+        details: [
+          { label: "Ticket", value: String(before?.subject || id) },
+          { label: "Status", value: String(parsed.data.status || before?.status || "open") },
+          { label: "Escalated by", value: auth.session.email },
+        ],
+        ctaLabel: "Open complaints inbox",
+        ctaPath: "/control/complaints",
+      });
+    }
+
     return NextResponse.json({ data: { id, ...before, ...updates } });
   } catch (err) {
     return NextResponse.json(

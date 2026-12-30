@@ -109,6 +109,31 @@ export async function PUT(req: NextRequest) {
       req,
     });
 
+    if (
+      scope === "app" &&
+      Boolean(before?.maintenanceMode) !== Boolean((payload as Record<string, unknown>).maintenanceMode)
+    ) {
+      const enabled = Boolean((payload as Record<string, unknown>).maintenanceMode);
+      const { sendAlertEmailToRoles } = await import("@/lib/emailNotifier");
+      void sendAlertEmailToRoles({
+        roles: ["Owner", "Admin", "Developer", "Support"],
+        severity: enabled ? "critical" : "resolved",
+        subject: enabled
+          ? "[Creditbuddy] Maintenance mode enabled"
+          : "[Creditbuddy] Maintenance mode disabled",
+        heading: enabled ? "Android app entered maintenance mode" : "Android app returned to live mode",
+        summary: enabled
+          ? "Users are currently shown the maintenance screen until maintenance mode is disabled."
+          : "The maintenance block has been lifted and normal access is restored.",
+        details: [
+          { label: "Changed by", value: auth.session.email },
+          { label: "State", value: enabled ? "Maintenance ON" : "Live" },
+        ],
+        ctaLabel: "Open UI & festivals",
+        ctaPath: "/control/events",
+      });
+    }
+
     return NextResponse.json({ data: payload });
   } catch (err) {
     return NextResponse.json(

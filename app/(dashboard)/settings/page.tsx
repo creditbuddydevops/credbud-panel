@@ -170,6 +170,7 @@ export default function SettingsPage() {
               [
                 ["MFA AES-256-GCM & HMAC key", state?.integrations.mfaEncryptionSecret],
                 ["Resend email OTP & invites", state?.integrations.resendEmail],
+                ["Automated issue alert emails", state?.integrations.resendEmail],
                 ["Renflair WhatsApp/SMS OTP", state?.integrations.renflairWhatsApp],
                 ["Mobile telemetry ingest key", state?.integrations.ingestApiKey],
               ] as const

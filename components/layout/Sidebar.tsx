@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -28,9 +28,10 @@ import {
   ShieldCheck,
   UserCog,
   Settings,
-  LifeBuoy,
+  BookMarked,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   LogOut,
   Palette,
   LayoutTemplate,
@@ -64,7 +65,7 @@ const navSections: NavSection[] = [
       { title: "UI & Festivals", href: "/control/events", icon: Palette },
       { title: "Banners & Popups", href: "/control/banners", icon: LayoutTemplate },
       { title: "Ads & Sponsors", href: "/control/ads", icon: Tv },
-      { title: "Borrow Controls", href: "/control/borrow", icon: WalletCards },
+      { title: "Borrow", href: "/control/borrow", icon: WalletCards },
       { title: "Earn & Rewards", href: "/control/earn", icon: Gift },
       { title: "Learn Academy", href: "/control/learn", icon: BookOpen },
       { title: "Complaints", href: "/control/complaints", icon: MessageSquareWarning },
@@ -74,46 +75,44 @@ const navSections: NavSection[] = [
     title: "Monitor",
     items: [
       { title: "Real-time", href: "/realtime", icon: Radio },
-      { title: "Crashes & Errors", href: "/errors", icon: Bug },
+      { title: "Errors", href: "/errors", icon: Bug },
       { title: "Logs", href: "/logs", icon: ScrollText },
       { title: "API Health", href: "/api-health", icon: Globe },
-      { title: "Performance", href: "/performance", icon: Gauge },
-    ],
-  },
-  {
-    title: "Users & Data",
-    items: [
       { title: "Users", href: "/users", icon: Users },
-      { title: "User Sessions", href: "/sessions", icon: MonitorSmartphone },
-      { title: "Data Browser", href: "/data", icon: Database },
-      { title: "Analytics", href: "/analytics", icon: BarChart3 },
-      { title: "Retention", href: "/retention", icon: Filter },
-      { title: "Devices", href: "/devices", icon: Smartphone },
-      { title: "Geography", href: "/geography", icon: MapPin },
     ],
   },
   {
     title: "Operations",
     items: [
       { title: "Feature Flags", href: "/flags", icon: ToggleRight },
-      { title: "Announcements", href: "/announcements", icon: Megaphone },
       { title: "Notifications", href: "/notifications", icon: Send },
       { title: "Alerts", href: "/alerts", icon: BellRing },
       { title: "Incidents", href: "/incidents", icon: Siren },
-      { title: "Functions", href: "/functions", icon: Timer },
     ],
   },
   {
     title: "Platform",
     items: [
-      { title: "Firebase & Costs", href: "/usage", icon: Flame },
-      { title: "BigQuery Setup", href: "/settings/bigquery", icon: Database },
+      { title: "Team", href: "/team", icon: UserCog },
       { title: "Security & Audit", href: "/audit", icon: ShieldCheck },
-      { title: "Admin Team", href: "/team", icon: UserCog },
       { title: "Settings", href: "/settings", icon: Settings },
-      { title: "Docs", href: "/docs", icon: LifeBuoy },
+      { title: "Docs", href: "/docs", icon: BookMarked },
     ],
   },
+];
+
+const advancedItems: NavItem[] = [
+  { title: "User Sessions", href: "/sessions", icon: MonitorSmartphone },
+  { title: "Data Browser", href: "/data", icon: Database },
+  { title: "Analytics", href: "/analytics", icon: BarChart3 },
+  { title: "Retention", href: "/retention", icon: Filter },
+  { title: "Devices", href: "/devices", icon: Smartphone },
+  { title: "Geography", href: "/geography", icon: MapPin },
+  { title: "Performance", href: "/performance", icon: Gauge },
+  { title: "Announcements", href: "/announcements", icon: Megaphone },
+  { title: "Functions", href: "/functions", icon: Timer },
+  { title: "Firebase & Costs", href: "/usage", icon: Flame },
+  { title: "BigQuery Setup", href: "/settings/bigquery", icon: Database },
 ];
 
 export function Sidebar() {
@@ -124,11 +123,59 @@ export function Sidebar() {
   const unresolvedIssues = counts.unresolvedIssues;
   const openComplaints = counts.openComplaints;
 
+  const isOnAdvanced = advancedItems.some(
+    (item) => pathname === item.href || pathname.startsWith(`${item.href}/`)
+  );
+  const [showAdvanced, setShowAdvanced] = useState(isOnAdvanced);
+
+  const renderItem = (item: NavItem) => {
+    const Icon = item.icon;
+    const isActive =
+      item.href === "/"
+        ? pathname === "/"
+        : pathname === item.href || pathname.startsWith(`${item.href}/`);
+
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        prefetch={true}
+        title={sidebarCollapsed ? item.title : undefined}
+        className={cn(
+          "flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors duration-150 group",
+          isActive
+            ? "bg-primary text-primary-foreground font-semibold"
+            : "text-text-muted hover:text-text-primary hover:bg-surface-elevated"
+        )}
+      >
+        <Icon
+          className={cn(
+            "h-4 w-4 shrink-0",
+            isActive
+              ? "text-primary-foreground"
+              : "text-text-muted group-hover:text-text-primary"
+          )}
+        />
+        {!sidebarCollapsed && <span className="truncate flex-1">{item.title}</span>}
+        {!sidebarCollapsed && item.href === "/errors" && unresolvedIssues > 0 && (
+          <span className="ml-auto px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-danger/15 text-danger border border-danger/30">
+            {unresolvedIssues}
+          </span>
+        )}
+        {!sidebarCollapsed && item.href === "/control/complaints" && openComplaints > 0 && (
+          <span className="ml-auto px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-warning/15 text-warning border border-warning/30">
+            {openComplaints}
+          </span>
+        )}
+      </Link>
+    );
+  };
+
   return (
     <aside
       className={cn(
         "relative flex flex-col border-r border-border bg-surface select-none transition-all duration-200 ease-out z-30 shrink-0",
-        sidebarCollapsed ? "w-[72px]" : "w-[256px]"
+        sidebarCollapsed ? "w-[72px]" : "w-[244px]"
       )}
     >
       {/* Brand header */}
@@ -162,62 +209,39 @@ export function Sidebar() {
       </div>
 
       {/* Navigation groups */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
+      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {navSections.map((section) => (
           <div key={section.title} className="space-y-1">
             {!sidebarCollapsed && (
-              <p className="px-3 text-[11px] font-medium text-text-muted mb-2">
+              <p className="px-3 text-[11px] font-medium text-text-muted mb-1.5">
                 {section.title}
               </p>
             )}
-            <nav className="space-y-0.5">
-              {section.items.map((item) => {
-                const Icon = item.icon;
-                const isActive =
-                  item.href === "/"
-                    ? pathname === "/"
-                    : pathname === item.href || pathname.startsWith(`${item.href}/`);
-
-                return (
-                  <Link
-                    key={item.href}
-                    href={item.href}
-                    prefetch={true}
-                    title={sidebarCollapsed ? item.title : undefined}
-                    className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors duration-150 group",
-                      isActive
-                        ? "bg-primary text-primary-foreground font-semibold"
-                        : "text-text-muted hover:text-text-primary hover:bg-surface-elevated"
-                    )}
-                  >
-                    <Icon
-                      className={cn(
-                        "h-4 w-4 shrink-0",
-                        isActive
-                          ? "text-primary-foreground"
-                          : "text-text-muted group-hover:text-text-primary"
-                      )}
-                    />
-                    {!sidebarCollapsed && (
-                      <span className="truncate flex-1">{item.title}</span>
-                    )}
-                    {!sidebarCollapsed && item.href === "/errors" && unresolvedIssues > 0 && (
-                      <span className="ml-auto px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-danger/15 text-danger border border-danger/30">
-                        {unresolvedIssues}
-                      </span>
-                    )}
-                    {!sidebarCollapsed && item.href === "/control/complaints" && openComplaints > 0 && (
-                      <span className="ml-auto px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-warning/15 text-warning border border-warning/30">
-                        {openComplaints}
-                      </span>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
+            <nav className="space-y-0.5">{section.items.map(renderItem)}</nav>
           </div>
         ))}
+
+        {/* Collapsible secondary telemetry links */}
+        <div className="space-y-1 pt-2 border-t border-border/70">
+          {!sidebarCollapsed ? (
+            <button
+              type="button"
+              onClick={() => setShowAdvanced((v) => !v)}
+              className="w-full flex items-center justify-between px-3 py-1.5 text-[11px] font-medium text-text-muted hover:text-text-primary transition-colors"
+            >
+              <span>More tools</span>
+              <ChevronDown
+                className={cn(
+                  "h-3.5 w-3.5 transition-transform duration-150",
+                  showAdvanced || isOnAdvanced ? "rotate-180" : ""
+                )}
+              />
+            </button>
+          ) : null}
+          {(showAdvanced || isOnAdvanced) && (
+            <nav className="space-y-0.5">{advancedItems.map(renderItem)}</nav>
+          )}
+        </div>
       </div>
 
       {/* Footer user profile */}

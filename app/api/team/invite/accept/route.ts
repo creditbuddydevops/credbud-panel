@@ -119,6 +119,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { deleteCached } = await import("@/lib/cache");
+    deleteCached("email:active_auditors");
+
     await inviteRef.set(
       {
         status: "accepted",

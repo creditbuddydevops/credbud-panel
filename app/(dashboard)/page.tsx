@@ -23,8 +23,6 @@ import {
 import {
   AreaChart,
   Area,
-  BarChart,
-  Bar,
   XAxis,
   YAxis,
   Tooltip,
@@ -66,63 +64,13 @@ interface ControlOverview {
   }>;
 }
 
-const QUICK_MODULES = [
-  {
-    title: "UI & festivals",
-    desc: "Switch festival themes, maintenance mode, and force-update gate.",
-    href: "/control/events",
-    icon: Palette,
-    tone: "lime",
-  },
-  {
-    title: "Banners & popups",
-    desc: "Publish launch dialogs and screen-top cards with schedules.",
-    href: "/control/banners",
-    icon: LayoutTemplate,
-    tone: "lavender",
-  },
-  {
-    title: "Ads & sponsors",
-    desc: "Manage Watch & Earn slots, coin rewards, and Home sponsor card.",
-    href: "/control/ads",
-    icon: Tv,
-    tone: "neutral",
-  },
-  {
-    title: "Borrow controls",
-    desc: "Toggle Coming Soon to Live, set limits, APR, and review waitlist.",
-    href: "/control/borrow",
-    icon: WalletCards,
-    tone: "neutral",
-  },
-  {
-    title: "Earn & rewards",
-    desc: "Tune spin wheel slices, coin flip caps, referrals, and campus tasks.",
-    href: "/control/earn",
-    icon: Gift,
-    tone: "neutral",
-  },
-  {
-    title: "Learn academy",
-    desc: "Create lessons, edit quizzes, reorder modules, and publish live.",
-    href: "/control/learn",
-    icon: BookOpen,
-    tone: "neutral",
-  },
-  {
-    title: "Complaints inbox",
-    desc: "Read in-app support tickets, reply directly, and resolve issues.",
-    href: "/control/complaints",
-    icon: MessageSquareWarning,
-    tone: "neutral",
-  },
-  {
-    title: "Users & limits",
-    desc: "Inspect users, adjust limits or coins, freeze accounts, view logs.",
-    href: "/users",
-    icon: Users,
-    tone: "neutral",
-  },
+const CORE_MODULES = [
+  { title: "UI & festivals", desc: "Theme presets, maintenance, force update.", href: "/control/events", icon: Palette },
+  { title: "Banners & popups", desc: "Dialogs and screen-top promo cards.", href: "/control/banners", icon: LayoutTemplate },
+  { title: "Ads & sponsors", desc: "Watch & Earn slots and Home sponsor.", href: "/control/ads", icon: Tv },
+  { title: "Borrow controls", desc: "Limits, APR, waitlist, Coming Soon toggle.", href: "/control/borrow", icon: WalletCards },
+  { title: "Earn & rewards", desc: "Spin wheel, coin flip, referrals, streaks.", href: "/control/earn", icon: Gift },
+  { title: "Learn academy", desc: "Modules, quizzes, coin rewards.", href: "/control/learn", icon: BookOpen },
 ];
 
 export default function OverviewPage() {
@@ -142,8 +90,7 @@ export default function OverviewPage() {
 
   const control = controlQuery.data ?? null;
   const loading = controlQuery.isFetching;
-  const error =
-    controlQuery.error instanceof Error ? controlQuery.error.message : "";
+  const error = controlQuery.error instanceof Error ? controlQuery.error.message : "";
 
   const loadControl = async (fresh = false) => {
     if (fresh) {
@@ -164,9 +111,7 @@ export default function OverviewPage() {
 
   useEffect(() => {
     setMounted(true);
-    const handler = () => {
-      loadControl(true);
-    };
+    const handler = () => loadControl(true);
     window.addEventListener("creditbuddy:refresh", handler);
     return () => window.removeEventListener("creditbuddy:refresh", handler);
   }, []);
@@ -186,7 +131,7 @@ export default function OverviewPage() {
         prev ? { ...prev, maintenanceMode: next } : prev
       );
       await queryClient.invalidateQueries({ queryKey: ["system-alerts"] });
-      toast.success(next ? "Maintenance mode enabled on Android app" : "App returned to normal live mode");
+      toast.success(next ? "Maintenance mode enabled" : "App returned to live mode");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to toggle maintenance");
     }
@@ -204,17 +149,16 @@ export default function OverviewPage() {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-display text-3xl font-bold tracking-[-0.03em] text-text-primary">
-            Control room{" "}
+            Control{" "}
             <span className="font-serif italic font-normal text-brand-lavender">
-              for every screen
+              overview
             </span>
           </h1>
-          <p className="text-sm text-text-muted max-w-[68ch]">
-            Live remote configuration and telemetry synced directly with{" "}
+          <p className="text-sm text-text-muted">
+            Live state for{" "}
             <code className="font-mono text-xs text-text-primary">
               {control?.projectId || "creditbuddy-main"}
             </code>
-            .
           </p>
         </div>
 
@@ -249,37 +193,35 @@ export default function OverviewPage() {
         </div>
       )}
 
-      {/* Primary KPI strip */}
+      {/* KPI Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-xl border border-border bg-surface p-6 space-y-3">
+        <div className="rounded-xl border border-border bg-surface p-6 space-y-2">
           <div className="flex items-center justify-between text-xs text-text-muted">
-            <span>Registered users</span>
-            <Users className="w-4 h-4 text-text-muted" />
+            <span>Users</span>
+            <Users className="w-4 h-4" />
           </div>
           <div className="font-display text-3xl font-bold tracking-tight">
             {formatCompactNumber(control?.totalUsers ?? stats?.totalUsers ?? 0)}
           </div>
           <p className="text-xs font-mono text-text-muted">
-            Min build v{control?.latestAppVersionName || "1.2"} (code {control?.minAppVersionCode ?? 1})
+            v{control?.latestAppVersionName || "1.7"} &middot; min code {control?.minAppVersionCode ?? 1}
           </p>
         </div>
 
-        <div className="rounded-xl bg-brand-lime text-brand-carbon p-6 space-y-3">
+        <div className="rounded-xl bg-brand-lime text-brand-carbon p-6 space-y-2">
           <div className="flex items-center justify-between text-xs font-medium opacity-80">
-            <span>Active festival</span>
+            <span>Active theme</span>
             <Palette className="w-4 h-4" />
           </div>
           <div className="font-display text-2xl font-bold tracking-tight truncate">
-            {control?.activeFestivalName || "Default theme"}
+            {control?.activeFestivalName || "Default"}
           </div>
           <p className="text-xs opacity-80">
-            {control?.activeFestivalCount
-              ? `${control.activeFestivalCount} scheduled event(s) enabled`
-              : "Using base Acid Lime & Lavender"}
+            {control?.bannersActive ?? 0} banners &middot; {control?.adsActive ?? 0} ads live
           </p>
         </div>
 
-        <div className="rounded-xl bg-brand-lavender text-brand-carbon p-6 space-y-3">
+        <div className="rounded-xl bg-brand-lavender text-brand-carbon p-6 space-y-2">
           <div className="flex items-center justify-between text-xs font-medium opacity-80">
             <span>Open complaints</span>
             <MessageSquareWarning className="w-4 h-4" />
@@ -295,85 +237,42 @@ export default function OverviewPage() {
           </Link>
         </div>
 
-        <div className="rounded-xl border border-border bg-surface p-6 space-y-3">
+        <div className="rounded-xl border border-border bg-surface p-6 space-y-2">
           <div className="flex items-center justify-between text-xs text-text-muted">
             <span>Crash-free rate</span>
-            <Bug className="w-4 h-4 text-text-muted" />
+            <Bug className="w-4 h-4" />
           </div>
           <div className="font-display text-3xl font-bold tracking-tight">
             {stats?.crashFreeUsers ?? 100}%
           </div>
           <p className="text-xs font-mono text-text-muted">
-            {stats?.totalErrors ?? 0} error events in window
+            {stats?.totalErrors ?? 0} errors &middot; {control?.learnPublished ?? 0} lessons
           </p>
         </div>
       </div>
 
-      {/* Live remote content inventory + Borrow status */}
+      {/* Credit Lines + Quick Shortcuts */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-7 rounded-xl border border-border bg-surface p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-lg font-bold">Remote content state</h2>
-              <p className="text-xs text-text-muted">Everything currently synced to Android clients</p>
-            </div>
-            <span className="font-mono text-[11px] px-2.5 py-1 rounded-lg border border-border bg-surface-elevated text-text-muted">
-              Realtime Firestore
-            </span>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-4 rounded-xl bg-surface-elevated border border-border">
-              <p className="text-xs text-text-muted">Banners</p>
-              <p className="font-display text-2xl font-bold mt-1">{control?.bannersActive ?? 0}</p>
-              <p className="text-[11px] text-text-muted font-mono">of {control?.bannersTotal ?? 0}</p>
-            </div>
-            <div className="p-4 rounded-xl bg-surface-elevated border border-border">
-              <p className="text-xs text-text-muted">Ad slots</p>
-              <p className="font-display text-2xl font-bold mt-1">{control?.adsActive ?? 0}</p>
-              <p className="text-[11px] text-text-muted font-mono">of {control?.adsTotal ?? 0}</p>
-            </div>
-            <div className="p-4 rounded-xl bg-surface-elevated border border-border">
-              <p className="text-xs text-text-muted">Lessons</p>
-              <p className="font-display text-2xl font-bold mt-1">{control?.learnPublished ?? 0}</p>
-              <p className="text-[11px] text-text-muted font-mono">of {control?.learnTotal ?? 0}</p>
-            </div>
-            <div className="p-4 rounded-xl bg-surface-elevated border border-border">
-              <p className="text-xs text-text-muted">Waitlist</p>
-              <p className="font-display text-2xl font-bold mt-1">{control?.waitlistTotal ?? 0}</p>
-              <p className="text-[11px] text-text-muted font-mono">{control?.featureFlagsTotal ?? 0} flags</p>
-            </div>
-          </div>
-        </div>
-
         <div className="lg:col-span-5 rounded-xl border border-border bg-surface p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-display text-lg font-bold">Credit lines</h2>
-              <p className="text-xs text-text-muted">Instant Coming Soon to Live switches</p>
-            </div>
-            <Link
-              href="/control/borrow"
-              className="text-xs font-semibold text-accent hover:underline"
-            >
-              Manage
+            <h2 className="font-display text-base font-bold">Credit lines</h2>
+            <Link href="/control/borrow" className="text-xs font-semibold text-accent hover:underline">
+              Configure
             </Link>
           </div>
-
           <div className="space-y-2">
             {productList.map(({ key, fallbackName }) => {
               const p = control?.borrowProducts?.[key];
               const isLive = p && p.enabled !== false && p.comingSoon === false;
-              const isEmergency = key === "emergency";
               return (
                 <div
                   key={key}
-                  className="flex items-center justify-between p-3 rounded-xl bg-surface-elevated border border-border"
+                  className="flex items-center justify-between p-3 rounded-lg bg-surface-elevated border border-border"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <span
-                      className={`h-2.5 w-2.5 rounded-full shrink-0 ${
-                        isEmergency ? "bg-danger" : key === "one_day" ? "bg-brand-lime" : "bg-brand-lavender"
+                      className={`h-2 w-2 rounded-full shrink-0 ${
+                        key === "emergency" ? "bg-danger" : key === "one_day" ? "bg-brand-lime" : "bg-brand-lavender"
                       }`}
                     />
                     <span className="text-sm font-medium truncate">
@@ -381,7 +280,7 @@ export default function OverviewPage() {
                     </span>
                   </div>
                   <span
-                    className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-semibold border ${
+                    className={`px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold border ${
                       isLive
                         ? "bg-success/15 text-success border-success/30"
                         : "bg-warning/15 text-warning border-warning/30"
@@ -393,14 +292,13 @@ export default function OverviewPage() {
               );
             })}
           </div>
+          <p className="text-xs text-text-muted font-mono">
+            {control?.waitlistTotal ?? 0} waitlist entries &middot; {control?.featureFlagsTotal ?? 0} feature flags
+          </p>
         </div>
-      </div>
 
-      {/* Control modules grid */}
-      <div className="space-y-3">
-        <h2 className="font-display text-lg font-bold">Manage the app</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {QUICK_MODULES.map((mod) => {
+        <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          {CORE_MODULES.map((mod) => {
             const Icon = mod.icon;
             return (
               <Link
@@ -409,26 +307,14 @@ export default function OverviewPage() {
                 className="group rounded-xl border border-border bg-surface hover:bg-surface-elevated p-5 transition-colors flex flex-col justify-between gap-4"
               >
                 <div className="flex items-center justify-between">
-                  <div
-                    className={`h-9 w-9 rounded-lg flex items-center justify-center ${
-                      mod.tone === "lime"
-                        ? "bg-brand-lime text-brand-carbon"
-                        : mod.tone === "lavender"
-                        ? "bg-brand-lavender text-brand-carbon"
-                        : "bg-surface-elevated border border-border text-text-primary"
-                    }`}
-                  >
+                  <div className="h-8 w-8 rounded-lg bg-surface-elevated border border-border flex items-center justify-center text-text-primary">
                     <Icon className="h-4 w-4" />
                   </div>
                   <ArrowUpRight className="h-4 w-4 text-text-muted group-hover:text-text-primary transition-colors" />
                 </div>
                 <div>
-                  <h3 className="font-display text-sm font-bold text-text-primary">
-                    {mod.title}
-                  </h3>
-                  <p className="text-xs text-text-muted mt-1 leading-relaxed">
-                    {mod.desc}
-                  </p>
+                  <h3 className="font-display text-sm font-bold text-text-primary">{mod.title}</h3>
+                  <p className="text-xs text-text-muted mt-1 leading-relaxed">{mod.desc}</p>
                 </div>
               </Link>
             );
@@ -436,14 +322,19 @@ export default function OverviewPage() {
         </div>
       </div>
 
-      {/* Telemetry charts + Audit feed */}
+      {/* Telemetry + Audit */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div className="lg:col-span-4 rounded-xl border border-border bg-surface p-6 space-y-4">
-          <div>
-            <h3 className="font-display text-base font-bold">Error volume</h3>
-            <p className="text-xs text-text-muted">Severity counts over selected window</p>
+        <div className="lg:col-span-7 rounded-xl border border-border bg-surface p-6 space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="font-display text-base font-bold">Error volume</h3>
+              <p className="text-xs text-text-muted">Recent warnings and errors from mobile clients</p>
+            </div>
+            <Link href="/errors" className="text-xs font-semibold text-accent hover:underline">
+              Full telemetry
+            </Link>
           </div>
-          <div className="h-52 w-full">
+          <div className="h-48 w-full">
             {mounted ? (
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={stats?.errorsOverTime || []}>
@@ -458,8 +349,8 @@ export default function OverviewPage() {
                       fontSize: "12px",
                     }}
                   />
-                  <Area type="monotone" dataKey="ERROR" stroke="#FF4D4F" fill="#FF4D4F" fillOpacity={0.15} strokeWidth={2} />
-                  <Area type="monotone" dataKey="WARN" stroke="#F5B82E" fill="#F5B82E" fillOpacity={0.12} strokeWidth={2} />
+                  <Area type="monotone" dataKey="ERROR" stroke="#FF4D4F" fill="#FF4D4F" fillOpacity={0.14} strokeWidth={2} />
+                  <Area type="monotone" dataKey="WARN" stroke="#F5B82E" fill="#F5B82E" fillOpacity={0.1} strokeWidth={2} />
                 </AreaChart>
               </ResponsiveContainer>
             ) : (
@@ -468,56 +359,24 @@ export default function OverviewPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-4 rounded-xl border border-border bg-surface p-6 space-y-4">
-          <div>
-            <h3 className="font-display text-base font-bold">API traffic</h3>
-            <p className="text-xs text-text-muted">Requests logged from Android clients</p>
-          </div>
-          <div className="h-52 w-full">
-            {mounted ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={stats?.apiRequestsOverTime || []}>
-                  <XAxis dataKey="time" stroke="#737370" fontSize={11} tickLine={false} axisLine={false} />
-                  <YAxis stroke="#737370" fontSize={11} tickLine={false} axisLine={false} width={32} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#1C1C1C",
-                      borderColor: "#2E2E2E",
-                      borderRadius: "8px",
-                      color: "#F5F5F3",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar dataKey="requests" fill="#D8FF54" radius={[6, 6, 0, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            ) : (
-              <div className="h-full rounded-lg bg-surface-elevated" />
-            )}
-          </div>
-        </div>
-
-        <div className="lg:col-span-4 rounded-xl border border-border bg-surface p-6 space-y-4">
+        <div className="lg:col-span-5 rounded-xl border border-border bg-surface p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-display text-base font-bold">Recent admin actions</h3>
-              <p className="text-xs text-text-muted">Immutable audit trail</p>
-            </div>
+            <h3 className="font-display text-base font-bold">Recent activity</h3>
             <Link href="/audit" className="text-xs font-semibold text-accent hover:underline">
-              All logs
+              Audit log
             </Link>
           </div>
-          <div className="space-y-2.5">
+          <div className="space-y-2">
             {!control?.recentAudit?.length ? (
               <div className="p-4 rounded-xl bg-surface-elevated border border-border text-xs text-text-muted flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 shrink-0" />
                 No mutations logged yet.
               </div>
             ) : (
-              control.recentAudit.slice(0, 5).map((item) => (
+              control.recentAudit.slice(0, 4).map((item) => (
                 <div
                   key={item.id}
-                  className="p-3 rounded-lg bg-surface-elevated border border-border space-y-1"
+                  className="p-3 rounded-lg bg-surface-elevated border border-border space-y-0.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-[11px] font-semibold text-text-primary truncate">

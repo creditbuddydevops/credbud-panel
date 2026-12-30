@@ -184,6 +184,56 @@ export async function PATCH(
       req,
     });
 
+    const targetEmail = String(before.email || "");
+    if (updates.role || updates.status || updates.reset2fa) {
+      const { sendAlertEmailToRoles, sendDirectEmail } = await import("@/lib/emailNotifier");
+      const { deleteCached } = await import("@/lib/cache");
+      deleteCached("email:active_auditors");
+
+      const changeSummary = [
+        updates.role && updates.role !== before.role ? `Role: ${before.role} -> ${updates.role}` : "",
+        updates.status && updates.status !== before.status ? `Status: ${before.status} -> ${updates.status}` : "",
+        updates.reset2fa ? "2-step verification was reset (re-enrollment required on next sign-in)" : "",
+      ]
+        .filter(Boolean)
+        .join("; ");
+
+      if (targetEmail && changeSummary) {
+        void sendDirectEmail({
+          to: targetEmail,
+          severity: updates.status === "suspended" || updates.status === "revoked" ? "warning" : "info",
+          subject: "[Creditbuddy Control] Your access settings were updated",
+          heading: "Your dashboard account was updated",
+          summary: changeSummary,
+          details: [
+            { label: "Updated by", value: auth.session.email },
+            { label: "Active role", value: String(updates.role || before.role || "Viewer") },
+            { label: "Status", value: String(updates.status || before.status || "active") },
+          ],
+          ctaLabel: "Open dashboard",
+          ctaPath: "/settings",
+        });
+      }
+
+      if (updates.status === "suspended" || updates.status === "revoked" || updates.reset2fa) {
+        void sendAlertEmailToRoles({
+          roles: ["Owner", "Admin"],
+          excludeEmails: [auth.session.email],
+          severity: "warning",
+          subject: `[Security] Auditor updated: ${targetEmail || uid}`,
+          heading: "Team access security change",
+          summary: changeSummary,
+          details: [
+            { label: "Member", value: targetEmail || uid },
+            { label: "Changed by", value: auth.session.email },
+            { label: "Sessions revoked", value: String(revokedCount) },
+          ],
+          ctaLabel: "View team directory",
+          ctaPath: "/team",
+        });
+      }
+    }
+
     return NextResponse.json({ success: true, revokedSessionsCount: revokedCount });
   } catch (err) {
     return NextResponse.json(

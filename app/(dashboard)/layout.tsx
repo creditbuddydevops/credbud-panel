@@ -1,14 +1,29 @@
 import React from "react";
+import { redirect } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Topbar } from "@/components/layout/Topbar";
 import { CommandPalette } from "@/components/ui/CommandPalette";
 import { NavigationProgress } from "@/components/layout/NavigationProgress";
+import { getPrimarySession, getServerSession } from "@/lib/auth";
 
-export default function DashboardLayout({
+export const dynamic = "force-dynamic";
+
+export default async function DashboardLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Defense-in-depth: verify Step 1 + Step 2 MFA session server-side so
+  // no dashboard route (including /docs) can ever render without auth.
+  const session = await getServerSession();
+  if (!session) {
+    const primary = await getPrimarySession();
+    if (primary) {
+      redirect("/verify-2fa");
+    }
+    redirect("/login");
+  }
+
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background">
       {/* Collapsible Left Sidebar */}

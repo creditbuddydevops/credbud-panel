@@ -96,6 +96,26 @@ export async function POST(req: NextRequest) {
       req,
     });
 
+    const { sendAlertEmailToRoles } = await import("@/lib/emailNotifier");
+    void sendAlertEmailToRoles({
+      roles:
+        payload.impact === "Minor"
+          ? ["Owner", "Admin", "Developer"]
+          : ["Owner", "Admin", "Developer", "Support"],
+      severity: payload.impact === "Critical" ? "critical" : "warning",
+      subject: `[Incident] ${payload.impact}: ${title}`,
+      heading: title,
+      summary: message,
+      details: [
+        { label: "Impact", value: payload.impact },
+        { label: "Component", value: component },
+        { label: "Status", value: "Investigating" },
+        { label: "Declared by", value: auth.session.email },
+      ],
+      ctaLabel: "Manage incident",
+      ctaPath: "/incidents",
+    });
+
     return NextResponse.json({ data: { id: ref.id, ...payload } }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
@@ -161,6 +181,22 @@ export async function PATCH(req: NextRequest) {
       before: { status: existing.status },
       after: { status: parsed.data.status, message: newUpdate.message },
       req,
+    });
+
+    const { sendAlertEmailToRoles } = await import("@/lib/emailNotifier");
+    void sendAlertEmailToRoles({
+      roles: ["Owner", "Admin", "Developer", "Support"],
+      severity: parsed.data.status === "Resolved" ? "resolved" : "info",
+      subject: `[Incident ${parsed.data.status}] ${String(existing.title || docId)}`,
+      heading: `Incident update: ${String(existing.title || docId)}`,
+      summary: newUpdate.message,
+      details: [
+        { label: "New status", value: parsed.data.status },
+        { label: "Previous status", value: String(existing.status || "unknown") },
+        { label: "Updated by", value: auth.session.email },
+      ],
+      ctaLabel: "View incident timeline",
+      ctaPath: "/incidents",
     });
 
     return NextResponse.json({ data: { id: docId, ...existing, ...patch } });

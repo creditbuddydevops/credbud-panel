@@ -119,11 +119,24 @@ export async function POST(req: NextRequest) {
 
     let emailSent = false;
     if (isEmailOtpConfigured()) {
+      const { buildCreditbuddyEmail } = await import("@/lib/emailNotifier");
+      const { html, text } = buildCreditbuddyEmail({
+        severity: "info",
+        heading: "You are invited to Creditbuddy Control",
+        summary: `${auth.session.email} invited you as ${parsed.data.role}. Mandatory 2-step verification is required on first sign-in.`,
+        details: [
+          { label: "Role", value: parsed.data.role },
+          { label: "Email", value: email },
+          { label: "Expires", value: "48 hours (single-use)" },
+        ],
+        ctaLabel: "Accept invitation",
+        ctaPath: `/invite?token=${encodeURIComponent(token)}`,
+      });
       const delivery = await sendEmailViaResend({
         to: email,
         subject: "You're invited to Creditbuddy Control",
-        text: `${auth.session.email} invited you as ${parsed.data.role} on Creditbuddy Control. Open this single-use link within 48 hours: ${inviteUrl}`,
-        html: `<div style="font-family:sans-serif;max-width:500px;padding:24px;border:1px solid #e5e5e5;border-radius:12px;"><h2 style="margin:0 0 8px;">Creditbuddy Control</h2><p style="color:#444;font-size:14px;"><strong>${auth.session.email}</strong> invited you to access the dashboard as <strong>${parsed.data.role}</strong>. Mandatory 2-step verification is required on first sign-in.</p><p style="margin:20px 0;"><a href="${inviteUrl}" style="display:inline-block;background:#181818;color:#D8FF54;text-decoration:none;font-weight:700;padding:12px 20px;border-radius:10px;">Accept invitation</a></p><p style="color:#777;font-size:12px;">This link is single-use and expires in 48 hours.</p></div>`,
+        text,
+        html,
       });
       emailSent = delivery.sent;
     }

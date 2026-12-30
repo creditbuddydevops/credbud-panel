@@ -104,6 +104,22 @@ export async function POST(req: NextRequest) {
       req,
     });
 
+    const { sendAlertEmailToRoles } = await import("@/lib/emailNotifier");
+    void sendAlertEmailToRoles({
+      roles: ["Owner", "Admin"],
+      severity: "warning",
+      subject: "[Security] Emergency session revocation executed",
+      heading: "Active dashboard sessions were revoked",
+      summary: "An administrator triggered emergency revocation of active 2FA sessions. Affected members must sign in and verify 2FA again.",
+      details: [
+        { label: "Initiated by", value: auth.session.email },
+        { label: "Sessions revoked", value: String(revokedSessions) },
+        { label: "Users affected", value: String(affectedUids.size) },
+      ],
+      ctaLabel: "Review audit trail",
+      ctaPath: "/audit",
+    });
+
     return NextResponse.json({
       success: true,
       revokedSessions,
