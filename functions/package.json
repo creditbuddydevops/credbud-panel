@@ -1,0 +1,10 @@
+{
+  "name": "pulse-cloud-functions",
+  "version": "1.0.0",
+  "description": "Firebase Cloud Functions for Pulse observability aggregations and fingerprinting",
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.1.1",
+    "firebase-functions": "^5.0.0"
+  }
+}

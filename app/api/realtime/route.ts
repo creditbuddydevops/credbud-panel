@@ -1,0 +1,13 @@
+import { NextResponse } from "next/server";
+import { getRealtimeData } from "@/lib/queries/realtime";
+import { getServerSession } from "@/lib/auth";
+
+export async function GET() {
+  const session = await getServerSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const result = await getRealtimeData();
+  return NextResponse.json({ data: result });
+}

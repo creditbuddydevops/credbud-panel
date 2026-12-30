@@ -1,0 +1,165 @@
+import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
+import { MFA_COOKIE_NAME, recordAuditorEvent } from "@/lib/auditor";
+import { sha256Hex } from "@/lib/mfaCrypto";
+import {
+  checkRateLimit,
+  getClientIp,
+  safeErrorMessage,
+  timingSafeEqualStr,
+  verifySameOrigin,
+  writeAuditLog,
+} from "@/lib/security";
+
+const AcceptInviteSchema = z.object({
+  token: z.string().regex(/^[a-f0-9]{64}$/, "Invalid invite token"),
+  idToken: z.string().min(50).max(16384),
+});
+
+const FIVE_DAYS_MS = 1000 * 60 * 60 * 24 * 5;
+
+export async function POST(req: NextRequest) {
+  if (!verifySameOrigin(req)) {
+    return NextResponse.json({ error: "Cross-origin request rejected" }, { status: 403 });
+  }
+
+  const ip = getClientIp(req);
+  const rl = checkRateLimit(`invite-accept:${ip}`, 10, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json({ error: "Too many attempts. Try again shortly." }, { status: 429 });
+  }
+
+  try {
+    const raw = await req.json();
+    const parsed = AcceptInviteSchema.safeParse(raw);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid invite acceptance payload" }, { status: 400 });
+    }
+
+    const { adminAuth, adminDb } = await import("@/lib/firebaseAdmin");
+    const fbAuth = adminAuth();
+    const db = adminDb();
+
+    const decoded = await fbAuth.verifyIdToken(parsed.data.idToken, true);
+    const tokenHash = sha256Hex(parsed.data.token);
+    const inviteRef = db.collection("auditor_invites").doc(tokenHash);
+    const inviteSnap = await inviteRef.get();
+
+    if (!inviteSnap.exists) {
+      return NextResponse.json({ error: "Invitation not found" }, { status: 404 });
+    }
+
+    const invite = inviteSnap.data() || {};
+    if (invite.status !== "pending") {
+      return NextResponse.json({ error: `Invitation is already ${invite.status}` }, { status: 410 });
+    }
+    if (invite.expiresAt && new Date(String(invite.expiresAt)).getTime() <= Date.now()) {
+      return NextResponse.json({ error: "Invitation has expired" }, { status: 410 });
+    }
+
+    const signedInEmail = String(decoded.email || "").trim().toLowerCase();
+    const invitedEmail = String(invite.email || "").trim().toLowerCase();
+    if (!signedInEmail || !timingSafeEqualStr(signedInEmail, invitedEmail)) {
+      return NextResponse.json(
+        { error: "Sign in with the exact email address that was invited." },
+        { status: 403 }
+      );
+    }
+
+    const assignedRole = String(invite.role || "Viewer");
+    const now = new Date().toISOString();
+    const ua = (req.headers.get("user-agent") || "").slice(0, 200);
+
+    // Grant Firebase custom claim + create authoritative `auditor/{uid}` profile
+    const existingRecord = await fbAuth.getUser(decoded.uid);
+    await fbAuth.setCustomUserClaims(decoded.uid, {
+      ...(existingRecord.customClaims || {}),
+      admin: true,
+      role: assignedRole,
+    });
+
+    await db.collection("auditor").doc(decoded.uid).set(
+      {
+        uid: decoded.uid,
+        email: signedInEmail,
+        displayName: invite.displayName || decoded.name || signedInEmail.split("@")[0],
+        role: assignedRole,
+        status: "active",
+        phone: invite.phone || "",
+        department: invite.department || "",
+        invitedByUid: invite.invitedByUid || "",
+        invitedByEmail: invite.invitedByEmail || "",
+        invitedAt: invite.createdAt || now,
+        joinedAt: now,
+        lastLoginAt: now,
+        lastSeenAt: now,
+        lastIp: ip,
+        lastUserAgent: ua,
+        loginCount: 1,
+        mfaRequired: true,
+        mfa: {
+          enrolled: false,
+          totpEnabled: false,
+          emailOtpEnabled: true,
+          mobileOtpEnabled: Boolean(invite.phone),
+          backupCodesRemaining: 0,
+        },
+        updatedAt: now,
+      },
+      { merge: true }
+    );
+
+    await inviteRef.set(
+      {
+        status: "accepted",
+        usedAt: now,
+        usedByUid: decoded.uid,
+      },
+      { merge: true }
+    );
+
+    await recordAuditorEvent(decoded.uid, {
+      type: "invite.accepted",
+      summary: `Joined dashboard as ${assignedRole} via invite from ${invite.invitedByEmail}`,
+      ip,
+      userAgent: ua,
+    });
+
+    await writeAuditLog({
+      actor: { uid: decoded.uid, email: signedInEmail, role: assignedRole as any },
+      action: "team.invite_accepted",
+      target: `auditor:${decoded.uid}`,
+      summary: `Accepted invite from ${invite.invitedByEmail} as ${assignedRole}`,
+      req,
+    });
+
+    const sessionCookie = await fbAuth.createSessionCookie(parsed.data.idToken, {
+      expiresIn: FIVE_DAYS_MS,
+    });
+
+    const response = NextResponse.json({
+      success: true,
+      redirectTo: "/verify-2fa",
+    });
+    response.cookies.set("__session", sessionCookie, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: FIVE_DAYS_MS / 1000,
+      path: "/",
+    });
+    response.cookies.set(MFA_COOKIE_NAME, "", {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: 0,
+      path: "/",
+    });
+    return response;
+  } catch (err) {
+    return NextResponse.json(
+      { error: safeErrorMessage(err, "Could not accept invitation") },
+      { status: 500 }
+    );
+  }
+}
