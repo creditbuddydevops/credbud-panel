@@ -44,13 +44,11 @@ export default function UserDetailPage({
     "profile" | "activity" | "data" | "errors" | "devices" | "support"
   >("profile");
 
-  const [notes, setNotes] = useState([
-    { author: "Karan Mehra (Support)", text: "Customer reported transaction timeout during Diwali promo. Refund processed automatically.", time: "1 day ago" },
-  ]);
+  const [notes, setNotes] = useState<Array<{ author: string; text: string; time: string }>>([]);
   const [newNote, setNewNote] = useState("");
 
   const handleAction = (action: string) => {
-    toast.success(`Action '${action}' performed on user ${user.uid}`);
+    toast.error(`'${action}' is not wired on this screen yet. Use /api/users/[uid] PATCH or Firebase Console.`);
   };
 
   const handleAddNote = (e: React.FormEvent) => {
@@ -58,23 +56,19 @@ export default function UserDetailPage({
     if (!newNote.trim()) return;
     setNotes([
       ...notes,
-      { author: "Priyankar Padhy (Owner)", text: newNote.trim(), time: "Just now" },
+      { author: "Local session draft (unsaved)", text: newNote.trim(), time: "Just now" },
     ]);
     setNewNote("");
-    toast.success("Support note attached to user profile");
+    toast.info("Note added as local draft only (server persistence not wired yet).");
   };
 
-  const sampleUserDoc = {
+  const sampleUserDoc = (userDetail as any)?.appProfile || {
     uid: user.uid,
     displayName: user.displayName,
     email: user.email,
-    phone: user.phone || "+91 98201 44820",
-    kycStatus: "VERIFIED",
-    creditScore: 782,
-    accountsLinked: ["HDFC_****8812", "ICICI_****4102"],
+    phone: user.phone || "Not linked",
     createdAt: user.createdAt,
     lastActiveAt: user.lastActiveAt,
-    fcmToken: "fcm_e4k8...masked_for_security",
   };
 
   return (

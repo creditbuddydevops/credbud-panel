@@ -18,58 +18,41 @@ import { useUiStore } from "@/store/useUiStore";
 import { toast } from "sonner";
 
 const collections = [
-  { id: "users", count: 148290, sampleFields: ["displayName", "email", "appVersion", "createdAt"] },
-  { id: "app_logs", count: 524000, sampleFields: ["level", "tag", "message", "timestamp", "userId"] },
-  { id: "events", count: 1204000, sampleFields: ["name", "params", "sessionId", "timestamp"] },
-  { id: "feature_flags", count: 14, sampleFields: ["key", "type", "rolloutPercent", "value"] },
-  { id: "config", count: 3, sampleFields: ["maintenanceMode", "minVersion", "message"] },
+  { id: "users", count: 0, sampleFields: ["name", "phone", "email", "creditLimit", "coins"] },
+  { id: "app_logs", count: 0, sampleFields: ["level", "tag", "message", "timestamp", "userId"] },
+  { id: "events", count: 0, sampleFields: ["name", "params", "sessionId", "timestamp"] },
+  { id: "feature_flags", count: 0, sampleFields: ["key", "type", "rolloutPercent", "value"] },
+  { id: "app_config", count: 0, sampleFields: ["maintenanceMode", "minVersion", "message"] },
 ];
 
 const sampleDocData: Record<string, any> = {
   users: {
-    displayName: "Aarav Patel",
-    email: "aarav.patel@gmail.com",
-    phone: "+91 98201 44820",
-    kycStatus: "VERIFIED",
-    creditScore: 782,
-    appVersion: "v2.4.0",
-    device: "Samsung Galaxy S23",
-    country: "India",
-    status: "active",
-    createdAt: "2026-06-12T10:00:00Z",
+    notice: "Placeholder schema view — live edits are disabled here to avoid fake audit states.",
+    expectedFields: ["name", "isDarkTheme", "creditLimit", "oneDayLimit", "emergencyLimit", "coins"],
   },
-  config: {
-    maintenanceMode: false,
-    minVersion: "v2.2.0",
-    message: "CredBud is operating normally across all services.",
+  app_config: {
+    notice: "Use /control/* pages to edit live app configuration with server-side validation and audit logging.",
   },
 };
 
 export default function DataBrowserPage() {
   const { isReadOnlyMode, setReadOnlyMode } = useUiStore();
   const [selectedCol, setSelectedCol] = useState("users");
-  const [selectedDocId, setSelectedDocId] = useState("usr_84920");
+  const [selectedDocId, setSelectedDocId] = useState("schema_preview");
   const [docContent, setDocContent] = useState(
     JSON.stringify(sampleDocData.users, null, 2)
   );
 
   const handleSelectCollection = (colId: string) => {
     setSelectedCol(colId);
-    const content = sampleDocData[colId] || { id: "sample_doc_01", sampleField: true };
+    const content = sampleDocData[colId] || {
+      notice: "Schema preview only. Use the dedicated /control or Firebase Console views for live data.",
+    };
     setDocContent(JSON.stringify(content, null, 2));
   };
 
   const handleSaveDoc = () => {
-    if (isReadOnlyMode) {
-      toast.error("Operation denied: Global Read-Only Mode is active");
-      return;
-    }
-    try {
-      JSON.parse(docContent);
-      toast.success(`Document ${selectedCol}/${selectedDocId} updated with audit log entry`);
-    } catch {
-      toast.error("Invalid JSON syntax. Please verify document formatting.");
-    }
+    toast.error("Direct browser edits are disabled here. Use the audited /control/* pages or Firebase Console.");
   };
 
   return (
