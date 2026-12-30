@@ -1,12 +1,10 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getRealtimeData } from "@/lib/queries/realtime";
-import { getServerSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 
-export async function GET() {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requirePermission("analytics:read", request);
+  if (auth.response) return auth.response;
 
   const result = await getRealtimeData();
   return NextResponse.json({ data: result });

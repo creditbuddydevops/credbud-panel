@@ -3,8 +3,9 @@ import { getBigQueryConfig, isBigQueryConfigured } from "./config";
 
 let bqClientInstance: BigQuery | null = null;
 
-// In-memory cache for BigQuery queries
+// Bounded in-memory cache for BigQuery queries
 const queryCache = new Map<string, { data: any; expiry: number; bytesProcessed: number }>();
+const MAX_BQ_CACHE_ENTRIES = 100;
 
 export interface QueryResult<T> {
   rows: T[];
@@ -92,11 +93,21 @@ export async function runQuery<T = any>(
     const metadata = (queryJob as any)?.metadata || {};
     const totalBytesBilled = Number(metadata.statistics?.query?.totalBytesBilled || 0);
 
-    // Save to cache
+    // Save to bounded cache
     if (!dryRun && cacheTTLSeconds > 0) {
+      const now = Date.now();
+      if (queryCache.size >= MAX_BQ_CACHE_ENTRIES) {
+        for (const [k, v] of Array.from(queryCache.entries())) {
+          if (v.expiry <= now) queryCache.delete(k);
+        }
+        if (queryCache.size >= MAX_BQ_CACHE_ENTRIES) {
+          const oldest = queryCache.keys().next().value;
+          if (oldest) queryCache.delete(oldest);
+        }
+      }
       queryCache.set(cacheKey, {
         data: rows,
-        expiry: Date.now() + cacheTTLSeconds * 1000,
+        expiry: now + cacheTTLSeconds * 1000,
         bytesProcessed: totalBytesBilled,
       });
     }
@@ -107,11 +118,11 @@ export async function runQuery<T = any>(
       durationMs,
       fromCache: false,
     };
-  } catch (error: any) {
-    const msg = error.message || "";
+  } catch (error: unknown) {
+    const msg = error instanceof Error ? error.message : "";
 
     if (msg.includes("Not found: Table") || msg.includes("Not found: Dataset")) {
-      throw new Error(`BigQuery dataset or export table does not exist yet. Enable BigQuery export in Firebase Console.`);
+      throw new Error("BigQuery dataset or export table does not exist yet. Enable BigQuery export in Firebase Console.");
     }
 
     if (msg.includes("Access Denied") || msg.includes("permission")) {
@@ -119,9 +130,10 @@ export async function runQuery<T = any>(
     }
 
     if (msg.includes("bytes billed limit exceeded")) {
-      throw new Error("Query exceeded the configured maximum bytes billed safety threshold (5 GB). Please narrow your date range.");
+      throw new Error("Query exceeded the configured maximum bytes billed safety threshold. Please narrow your date range.");
     }
 
-    throw new Error(`BigQuery query error: ${msg}`);
+    console.error("[bigquery] query failure:", msg.slice(0, 300));
+    throw new Error("BigQuery query failed. Check server logs for details.");
   }
 }

@@ -1,15 +1,14 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getBigQueryClient } from "@/lib/bigquery/client";
 import { getBigQueryConfig, isBigQueryConfigured } from "@/lib/bigquery/config";
-import { getServerSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { safeErrorMessage } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requirePermission("settings:manage", request);
+  if (auth.response) return auth.response;
 
   if (!isBigQueryConfigured()) {
     return NextResponse.json({
@@ -62,11 +61,14 @@ export async function GET() {
         },
       },
     });
-  } catch (error: any) {
-    return NextResponse.json({
-      configured: true,
-      error: error.message,
-      datasets: [],
-    });
+  } catch (error: unknown) {
+    return NextResponse.json(
+      {
+        configured: true,
+        error: safeErrorMessage(error, "Failed to reach BigQuery datasets"),
+        datasets: [],
+      },
+      { status: 502 }
+    );
   }
 }

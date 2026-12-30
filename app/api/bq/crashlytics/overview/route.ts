@@ -1,17 +1,16 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { getCrashlyticsOverview } from "@/lib/bigquery/crashlytics";
-import { getServerSession } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
-  const session = await getServerSession();
-  if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+export async function GET(request: NextRequest) {
+  const auth = await requirePermission("errors:read", request);
+  if (auth.response) return auth.response;
 
   const { searchParams } = new URL(request.url);
-  const range = searchParams.get("days") ? Number(searchParams.get("days")) : 7;
+  const rawDays = Number(searchParams.get("days") || 7);
+  const range = Number.isFinite(rawDays) ? Math.min(90, Math.max(1, Math.trunc(rawDays))) : 7;
 
   const data = await getCrashlyticsOverview(range);
   return NextResponse.json({ data });

@@ -14,6 +14,10 @@ export async function getBigQueryCosts(rangeDays: number = 30): Promise<BqCostSu
     };
   }
 
+  // M-06 fix: sanitize BigQuery region identifier and clamp rangeDays
+  const safeLocation = /^[a-zA-Z0-9_-]+$/.test(config.location) ? config.location : "US";
+  const clampedDays = Number.isFinite(rangeDays) ? Math.min(90, Math.max(1, Math.trunc(rangeDays))) : 30;
+
   // Cost calculation based on Google Cloud BigQuery on-demand rate ($6.25 per TiB)
   const RATE_PER_BYTE_USD = 6.25 / (1024 * 1024 * 1024 * 1024);
 
@@ -23,7 +27,7 @@ export async function getBigQueryCosts(rangeDays: number = 30): Promise<BqCostSu
       COUNT(1) as jobCount,
       SUM(total_bytes_billed) as bytesBilled,
       SUM(total_bytes_billed) * ${RATE_PER_BYTE_USD} as costUsd
-    FROM \`region-${config.location}\`.INFORMATION_SCHEMA.JOBS_BY_PROJECT
+    FROM \`region-${safeLocation}\`.INFORMATION_SCHEMA.JOBS_BY_PROJECT
     WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @rangeDays DAY)
       AND job_type = 'QUERY'
     GROUP BY jobDate
@@ -32,7 +36,7 @@ export async function getBigQueryCosts(rangeDays: number = 30): Promise<BqCostSu
 
   try {
     const { rows } = await runQuery<any>(sql, {
-      params: { rangeDays },
+      params: { rangeDays: clampedDays },
       labels: { app: "pulse", page: "bq_costs" },
     });
 
@@ -63,7 +67,7 @@ export async function getBigQueryCosts(rangeDays: number = 30): Promise<BqCostSu
         user_email as user,
         creation_time as timestamp,
         total_bytes_billed * ${RATE_PER_BYTE_USD} as estimatedCostUsd
-      FROM \`region-${config.location}\`.INFORMATION_SCHEMA.JOBS_BY_PROJECT
+      FROM \`region-${safeLocation}\`.INFORMATION_SCHEMA.JOBS_BY_PROJECT
       WHERE creation_time >= TIMESTAMP_SUB(CURRENT_TIMESTAMP(), INTERVAL @rangeDays DAY)
         AND job_type = 'QUERY'
       ORDER BY total_bytes_billed DESC
@@ -71,7 +75,7 @@ export async function getBigQueryCosts(rangeDays: number = 30): Promise<BqCostSu
     `;
 
     const { rows: topRows } = await runQuery<any>(topSql, {
-      params: { rangeDays },
+      params: { rangeDays: clampedDays },
       labels: { app: "pulse", page: "bq_top_queries" },
     });
 
