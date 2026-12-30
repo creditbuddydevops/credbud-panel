@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireSession } from "@/lib/auth";
+import { clearSessionCacheForUid, requireSession } from "@/lib/auth";
 import { isEmailOtpConfigured } from "@/lib/auditor";
 import { generateBackupCodes, hashBackupCode } from "@/lib/mfaCrypto";
 import { safeErrorMessage, sanitizeDocId, writeAuditLog } from "@/lib/security";
@@ -11,13 +11,14 @@ export async function GET(req: NextRequest) {
   try {
     const { adminDb } = await import("@/lib/firebaseAdmin");
     const db = adminDb();
-    const [sessionsSnap, secretSnap] = await Promise.all([
+    const [sessionsSnap, secretSnap, auditorSnap] = await Promise.all([
       db
         .collection("auditor_sessions")
         .where("uid", "==", auth.session.uid)
         .where("revoked", "==", false)
         .get(),
       db.collection("auditor_secrets").doc(auth.session.uid).get(),
+      db.collection("auditor").doc(auth.session.uid).get(),
     ]);
 
     const sessions = sessionsSnap.docs.map((d) => {
@@ -34,13 +35,15 @@ export async function GET(req: NextRequest) {
     });
 
     const sec = secretSnap.data() || {};
+    const profilePhone = String(auditorSnap.data()?.phone || "");
+    const hasPhone = Boolean(sec.mobilePhone || profilePhone);
     return NextResponse.json({
       data: {
         sessions,
         mfa: {
           totpEnabled: Boolean(sec.totpEnabled && sec.encTotpSecret),
           emailOtpEnabled: isEmailOtpConfigured(),
-          mobileOtpEnabled: Boolean(sec.mobileOtpEnabled && sec.mobilePhone),
+          mobileOtpEnabled: Boolean(sec.mobileOtpEnabled && hasPhone),
           backupCodesRemaining: Array.isArray(sec.backupCodeHashes) ? sec.backupCodeHashes.length : 0,
         },
         integrations: {
@@ -112,6 +115,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Session not found" }, { status: 404 });
     }
     await ref.set({ revoked: true, revokedAt: new Date().toISOString() }, { merge: true });
+    clearSessionCacheForUid(auth.session.uid);
     return NextResponse.json({ success: true });
   } catch (err) {
     return NextResponse.json(

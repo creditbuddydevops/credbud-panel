@@ -15,9 +15,10 @@ export async function GET(req: NextRequest) {
 
   const secret = secretSnap.data() || {};
   const rawPhone = String(secret.mobilePhone || auditor?.phone || "");
+  const phoneDigits = rawPhone.replace(/\D/g, "");
   const maskedPhone =
-    rawPhone.replace(/\D/g, "").length >= 10
-      ? `+91 ${rawPhone.replace(/\D/g, "").slice(0, 2)}******${rawPhone.replace(/\D/g, "").slice(-2)}`
+    phoneDigits.length >= 10
+      ? `+91 ${phoneDigits.slice(-10, -8)}******${phoneDigits.slice(-2)}`
       : "";
 
   return NextResponse.json({
@@ -30,11 +31,11 @@ export async function GET(req: NextRequest) {
       hasPhone: maskedPhone.length > 0,
       totpEnabled: Boolean(secret.totpEnabled && secret.encTotpSecret),
       emailOtpEnabled: isEmailOtpConfigured() && Boolean(auth.session.email),
-      mobileOtpEnabled: Boolean(process.env.RENFLAIR_API_KEY),
+      mobileOtpEnabled: Boolean(secret.mobileOtpEnabled && maskedPhone.length > 0),
       backupCodesRemaining: Array.isArray(secret.backupCodeHashes) ? secret.backupCodeHashes.length : 0,
       emailDeliveryAvailable: isEmailOtpConfigured(),
       mobileDeliveryAvailable: Boolean(process.env.RENFLAIR_API_KEY),
-      mfaEnrolled: Boolean(secret.totpEnabled || auditor?.mfa?.enrolled),
+      mfaEnrolled: Boolean(secret.totpEnabled || secret.mobileOtpEnabled || auditor?.mfa?.enrolled),
     },
   });
 }

@@ -123,6 +123,15 @@ export function safeUrl(value: string | undefined | null): boolean {
   }
 }
 
+export function safeRouteOrUrl(value: string | undefined | null): boolean {
+  if (!value || value.trim() === "") return true;
+  const trimmed = value.trim();
+  if (/^(home|borrow|earn|learn|profile|transactions|wallet|support|settings)$/i.test(trimmed)) {
+    return true;
+  }
+  return safeUrl(trimmed);
+}
+
 export function sanitizeText(value: string, maxLength: number): string {
   return value
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")

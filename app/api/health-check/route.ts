@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { adminDb, adminAuth, isAdminConfigured } from "@/lib/firebaseAdmin";
 import { timestampToISO } from "@/lib/timeUtils";
 
+export const dynamic = "force-dynamic";
+
 export async function GET() {
   if (!isAdminConfigured()) {
     return NextResponse.json({
@@ -24,40 +26,38 @@ export async function GET() {
   let firestoreConnected = false;
   let authConnected = false;
 
-  // Test Auth
-  try {
-    await auth.listUsers(1);
-    authConnected = true;
-  } catch (err: any) {
-    console.error("Auth test failed:", err.message);
-  }
-
-  // Test Firestore & check collections
   const collectionsToCheck = ["app_logs", "events", "sessions", "presence"];
   const collectionStatus: Record<string, { latest: string | null; active24h: boolean }> = {};
   const twentyFourHoursAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
-  for (const col of collectionsToCheck) {
-    try {
-      const timeField = col === "sessions" ? "startedAt" : col === "presence" ? "lastSeen" : "timestamp";
-      const snap = await db.collection(col).orderBy(timeField, "desc").limit(1).get();
-      firestoreConnected = true;
-
-      if (!snap.empty) {
-        const docData = snap.docs[0].data();
-        const rawTime = docData[timeField];
-        const latestIso = timestampToISO(rawTime);
-        const latestDate = new Date(latestIso);
-        collectionStatus[col] = {
-          latest: latestIso,
-          active24h: latestDate >= twentyFourHoursAgo,
-        };
-      } else {
-        collectionStatus[col] = { latest: null, active24h: false };
+  const [authResult, ...colResults] = await Promise.all([
+    auth
+      .listUsers(1)
+      .then(() => true)
+      .catch((err: any) => {
+        console.error("Auth test failed:", err.message);
+        return false;
+      }),
+    ...collectionsToCheck.map(async (col) => {
+      try {
+        const timeField = col === "sessions" ? "startedAt" : col === "presence" ? "lastSeen" : "timestamp";
+        const snap = await db.collection(col).orderBy(timeField, "desc").select(timeField).limit(1).get();
+        if (!snap.empty) {
+          const docData = snap.docs[0].data();
+          const latestIso = timestampToISO(docData[timeField]);
+          return { col, ok: true, latest: latestIso, active24h: new Date(latestIso) >= twentyFourHoursAgo };
+        }
+        return { col, ok: true, latest: null, active24h: false };
+      } catch {
+        return { col, ok: false, latest: null, active24h: false };
       }
-    } catch {
-      collectionStatus[col] = { latest: null, active24h: false };
-    }
+    }),
+  ]);
+
+  authConnected = authResult;
+  for (const res of colResults) {
+    if (res.ok) firestoreConnected = true;
+    collectionStatus[res.col] = { latest: res.latest, active24h: res.active24h };
   }
 
   return NextResponse.json({

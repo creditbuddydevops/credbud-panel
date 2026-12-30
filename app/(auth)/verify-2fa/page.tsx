@@ -76,7 +76,11 @@ function Verify2FaInner() {
         return;
       }
       const data = await res.json();
-      setStatus(data.data);
+      const loaded: MfaStatus | null = data.data || null;
+      setStatus(loaded);
+      if (loaded && !loaded.totpEnabled && loaded.mobileDeliveryAvailable && loaded.hasPhone) {
+        setTab("mobile");
+      }
     } catch {
       setErrorMsg("Unable to check 2-step verification status.");
     }
@@ -120,7 +124,10 @@ function Verify2FaInner() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
-        body: JSON.stringify({ token: totpCode.trim() }),
+        body: JSON.stringify({
+          token: totpCode.trim(),
+          mode: qrUrl ? "enroll" : "verify",
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Invalid authenticator code");
@@ -210,6 +217,10 @@ function Verify2FaInner() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Invalid code");
+      if (Array.isArray(data.backupCodes) && data.backupCodes.length > 0) {
+        setNewBackupCodes(data.backupCodes);
+        return;
+      }
       finishLogin();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Verification failed");
@@ -315,7 +326,7 @@ function Verify2FaInner() {
               <span className="font-mono text-text-primary">
                 {status?.maskedEmail || "verified member"}
               </span>{" "}
-              ({status?.role || "Auditor"}).
+              ({status?.role || "Auditor"}). Use any enrolled method below to continue.
             </p>
           </div>
           <button
@@ -500,9 +511,13 @@ function Verify2FaInner() {
                 </p>
               ) : (
                 <div className="space-y-1.5">
-                  <label className="font-medium">Bind Indian mobile number (+91)</label>
+                  <label htmlFor="mobile-phone" className="block font-medium">
+                    Bind Indian mobile number (+91)
+                  </label>
                   <input
+                    id="mobile-phone"
                     type="tel"
+                    inputMode="numeric"
                     maxLength={10}
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value.replace(/\D/g, ""))}
@@ -510,6 +525,11 @@ function Verify2FaInner() {
                     className="w-full font-mono rounded-lg border border-border bg-surface px-3 py-2 text-xs"
                   />
                 </div>
+              )}
+              {status && !status.mobileDeliveryAvailable && (
+                <p className="text-warning">
+                  WhatsApp/SMS gateway is not configured on the server (set RENFLAIR_API_KEY).
+                </p>
               )}
               <button
                 type="button"

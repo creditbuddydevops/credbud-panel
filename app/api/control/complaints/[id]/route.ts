@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
+import { deleteCached, deleteCachedByPrefix } from "@/lib/cache";
 import { ComplaintUpdateSchema } from "@/lib/schemas";
 import { safeErrorMessage, sanitizeDocId, writeAuditLog } from "@/lib/security";
 
@@ -42,6 +43,8 @@ export async function PATCH(
     }
 
     await ref.set(updates, { merge: true });
+    deleteCached("control:overview");
+    deleteCachedByPrefix("notifications:feed");
 
     await writeAuditLog({
       actor: auth.session,
@@ -80,6 +83,8 @@ export async function DELETE(
 
     const before = snap.data() || null;
     await ref.delete();
+    deleteCached("control:overview");
+    deleteCachedByPrefix("notifications:feed");
 
     await writeAuditLog({
       actor: auth.session,

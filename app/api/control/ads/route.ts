@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
+import { deleteCached } from "@/lib/cache";
 import { AdSlotSchema } from "@/lib/schemas";
 import { safeErrorMessage, writeAuditLog } from "@/lib/security";
 
@@ -46,6 +47,7 @@ export async function POST(req: NextRequest) {
     };
 
     const ref = await adminDb().collection("ads").add(docData);
+    deleteCached("control:overview");
 
     await writeAuditLog({
       actor: auth.session,

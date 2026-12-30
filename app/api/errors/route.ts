@@ -10,10 +10,11 @@ export async function GET(request: NextRequest) {
   const status = searchParams.get("status") || undefined;
   const severity = searchParams.get("severity") || undefined;
   const range = searchParams.get("range") || "24h";
+  const summaryOnly = searchParams.get("summary") === "1";
 
   const [issues, timeseries] = await Promise.all([
     getIssues(status, severity),
-    getErrorTimeseries(range),
+    summaryOnly ? Promise.resolve([]) : getErrorTimeseries(range),
   ]);
 
   return NextResponse.json({ data: { issues, timeseries } });

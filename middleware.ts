@@ -57,6 +57,7 @@ export function middleware(request: NextRequest) {
     pathname === "/login" ||
     pathname === "/invite" ||
     pathname === "/status" ||
+    pathname === "/api/public/status" ||
     pathname === "/api/auth/session" ||
     pathname === "/api/team/invite" ||
     pathname === "/api/team/invite/accept" ||

@@ -5,8 +5,10 @@ import { hasPermission } from "./rbac";
 import { verifySameOrigin, sha256Hex } from "./security";
 import { verifyMfaCookieValue } from "./mfaCrypto";
 import { MFA_COOKIE_NAME, getAuditorByUid } from "./auditor";
+import { deleteCachedByPrefix, getCached, setCached } from "./cache";
 
 const ALLOWED_ROLES: AdminRole[] = ["Owner", "Admin", "Developer", "Support", "Viewer"];
+const SESSION_CACHE_TTL_MS = 15_000;
 
 export interface SessionUser {
   uid: string;
@@ -19,11 +21,32 @@ export interface SessionUser {
   mfaSessionId?: string;
 }
 
+interface CachedSession {
+  user: SessionUser;
+  userAgentHash?: string;
+  expiresAtMs: number;
+}
+
 function normalizeRole(raw: unknown): AdminRole {
   if (typeof raw === "string" && ALLOWED_ROLES.includes(raw as AdminRole)) {
     return raw as AdminRole;
   }
   return "Admin";
+}
+
+function primaryCacheKey(sessionCookie: string): string {
+  return `auth:primary:${sha256Hex(sessionCookie)}`;
+}
+
+function mfaCacheKey(sessionCookie: string, mfaCookie: string): string {
+  return `auth:mfa:${sha256Hex(`${sessionCookie}:${mfaCookie}`)}`;
+}
+
+export function clearSessionCacheForUid(uid: string): void {
+  // Short TTL (15s) keeps revocation tight; clear all cached auth entries on explicit revoke/logout/role change.
+  if (uid) {
+    deleteCachedByPrefix("auth:");
+  }
 }
 
 /**
@@ -36,6 +59,12 @@ export async function getPrimarySession(): Promise<SessionUser | null> {
 
   if (!sessionCookie || sessionCookie.length < 32) {
     return null;
+  }
+
+  const cacheKey = primaryCacheKey(sessionCookie);
+  const cached = getCached<SessionUser>(cacheKey);
+  if (cached) {
+    return cached;
   }
 
   try {
@@ -57,7 +86,7 @@ export async function getPrimarySession(): Promise<SessionUser | null> {
     const effectiveRole = auditor ? auditor.role : normalizeRole(decoded.role);
     const isTopAdmin = effectiveRole === "Owner" || effectiveRole === "Admin" || decoded.admin === true;
 
-    return {
+    const session: SessionUser = {
       uid: decoded.uid,
       email: auditor?.email || decoded.email || "",
       displayName:
@@ -66,22 +95,36 @@ export async function getPrimarySession(): Promise<SessionUser | null> {
       admin: isTopAdmin,
       mfaVerified: false,
     };
+
+    return setCached(cacheKey, session, SESSION_CACHE_TTL_MS);
   } catch {
     return null;
   }
 }
 
-/**
- * Full strict dashboard session: Step 1 Firebase cookie + Step 2 HMAC-signed & Firestore-backed MFA session.
- * Fails closed if EITHER cookie is missing, invalid, revoked, expired, or UA-mismatched.
- */
-export async function getServerSession(req?: NextRequest): Promise<SessionUser | null> {
-  const primary = await getPrimarySession();
-  if (!primary) return null;
-
+async function verifyMfaForPrimary(
+  primary: SessionUser,
+  sessionCookie: string,
+  req?: NextRequest
+): Promise<SessionUser | null> {
   const cookieStore = cookies();
   const rawMfa = cookieStore.get(MFA_COOKIE_NAME)?.value;
   if (!rawMfa) return null;
+
+  const cacheKey = mfaCacheKey(sessionCookie, rawMfa);
+  const cached = getCached<CachedSession>(cacheKey);
+  if (cached) {
+    if (cached.expiresAtMs <= Date.now() || cached.user.uid !== primary.uid) {
+      return null;
+    }
+    if (req && cached.userAgentHash) {
+      const ua = (req.headers.get("user-agent") || "").slice(0, 240);
+      if (cached.userAgentHash !== sha256Hex(ua)) {
+        return null;
+      }
+    }
+    return cached.user;
+  }
 
   const sessionId = verifyMfaCookieValue(rawMfa);
   if (!sessionId) return null;
@@ -94,24 +137,48 @@ export async function getServerSession(req?: NextRequest): Promise<SessionUser |
     const d = snap.data() || {};
     if (d.revoked === true) return null;
     if (d.uid !== primary.uid) return null;
-    if (!d.expiresAt || new Date(String(d.expiresAt)).getTime() <= Date.now()) return null;
+    const expiresAtMs = d.expiresAt ? new Date(String(d.expiresAt)).getTime() : 0;
+    if (!expiresAtMs || expiresAtMs <= Date.now()) return null;
 
-    if (req) {
+    const storedUaHash = d.userAgentHash ? String(d.userAgentHash) : undefined;
+    if (req && storedUaHash) {
       const ua = (req.headers.get("user-agent") || "").slice(0, 240);
-      if (d.userAgentHash && d.userAgentHash !== sha256Hex(ua)) {
+      if (storedUaHash !== sha256Hex(ua)) {
         return null;
       }
     }
 
-    return {
+    const verifiedUser: SessionUser = {
       ...primary,
       mfaVerified: true,
       mfaMethod: String(d.method || ""),
       mfaSessionId: sessionId,
     };
+
+    setCached<CachedSession>(
+      cacheKey,
+      { user: verifiedUser, userAgentHash: storedUaHash, expiresAtMs },
+      Math.min(SESSION_CACHE_TTL_MS, Math.max(1000, expiresAtMs - Date.now()))
+    );
+
+    return verifiedUser;
   } catch {
     return null;
   }
+}
+
+/**
+ * Full strict dashboard session: Step 1 Firebase cookie + Step 2 HMAC-signed & Firestore-backed MFA session.
+ * Fails closed if EITHER cookie is missing, invalid, revoked, expired, or UA-mismatched.
+ */
+export async function getServerSession(req?: NextRequest): Promise<SessionUser | null> {
+  const sessionCookie = cookies().get("__session")?.value;
+  if (!sessionCookie || sessionCookie.length < 32) return null;
+
+  const primary = await getPrimarySession();
+  if (!primary) return null;
+
+  return verifyMfaForPrimary(primary, sessionCookie, req);
 }
 
 export async function requirePrimarySession(
@@ -140,6 +207,13 @@ export async function requireSession(
     };
   }
 
+  const sessionCookie = cookies().get("__session")?.value;
+  if (!sessionCookie || sessionCookie.length < 32) {
+    return {
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    };
+  }
+
   const primary = await getPrimarySession();
   if (!primary) {
     return {
@@ -147,7 +221,7 @@ export async function requireSession(
     };
   }
 
-  const session = await getServerSession(req);
+  const session = await verifyMfaForPrimary(primary, sessionCookie, req);
   if (!session) {
     return {
       response: NextResponse.json(

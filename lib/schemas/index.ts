@@ -1,10 +1,20 @@
 import { z } from "zod";
-import { safeUrl } from "@/lib/security";
+import { safeRouteOrUrl, safeUrl } from "@/lib/security";
 
 const SafeUrlString = z
   .string()
   .max(500)
   .refine((v) => safeUrl(v), "URL must be http(s), creditbuddy://, or a relative path")
+  .optional()
+  .or(z.literal(""));
+
+const SafeRouteOrUrlString = z
+  .string()
+  .max(500)
+  .refine(
+    (v) => safeRouteOrUrl(v),
+    "Use an in-app route (home, borrow, earn, learn, profile), relative path, creditbuddy://, or http(s) URL"
+  )
   .optional()
   .or(z.literal(""));
 
@@ -75,7 +85,7 @@ export const AnnouncementSchema = z.object({
   body: z.string().min(5).max(800),
   image: SafeUrlString,
   ctaText: z.string().max(40).optional(),
-  ctaLink: SafeUrlString,
+  ctaLink: SafeRouteOrUrlString,
   targetVersion: z.string().max(32).optional(),
   startAt: z.string(),
   endAt: z.string(),
@@ -138,7 +148,7 @@ export const BannerSchema = z.object({
   badgeText: z.string().max(28).default(""),
   imageUrl: SafeUrlString,
   ctaText: z.string().max(40).default(""),
-  ctaLink: SafeUrlString,
+  ctaLink: SafeRouteOrUrlString,
   targetVersion: z.string().max(24).default(""),
   dismissible: z.boolean().default(true),
   enabled: z.boolean().default(true),

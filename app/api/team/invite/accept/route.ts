@@ -78,6 +78,9 @@ export async function POST(req: NextRequest) {
       role: assignedRole,
     });
 
+    const invitePhone = String(invite.phone || "").replace(/\D/g, "").slice(-10);
+    const hasValidInvitePhone = /^[6-9]\d{9}$/.test(invitePhone);
+
     await db.collection("auditor").doc(decoded.uid).set(
       {
         uid: decoded.uid,
@@ -85,7 +88,7 @@ export async function POST(req: NextRequest) {
         displayName: invite.displayName || decoded.name || signedInEmail.split("@")[0],
         role: assignedRole,
         status: "active",
-        phone: invite.phone || "",
+        phone: hasValidInvitePhone ? invitePhone : "",
         department: invite.department || "",
         invitedByUid: invite.invitedByUid || "",
         invitedByEmail: invite.invitedByEmail || "",
@@ -101,13 +104,20 @@ export async function POST(req: NextRequest) {
           enrolled: false,
           totpEnabled: false,
           emailOtpEnabled: true,
-          mobileOtpEnabled: Boolean(invite.phone),
+          mobileOtpEnabled: false,
           backupCodesRemaining: 0,
         },
         updatedAt: now,
       },
       { merge: true }
     );
+
+    if (hasValidInvitePhone) {
+      await db.collection("auditor_secrets").doc(decoded.uid).set(
+        { mobilePhone: invitePhone, mobileOtpEnabled: false },
+        { merge: true }
+      );
+    }
 
     await inviteRef.set(
       {

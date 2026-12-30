@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
+import { deleteCached } from "@/lib/cache";
 import { BannerSchema } from "@/lib/schemas";
 import { safeErrorMessage, writeAuditLog } from "@/lib/security";
 
@@ -45,6 +46,7 @@ export async function POST(req: NextRequest) {
       updatedBy: auth.session.email,
     };
     const ref = await adminDb().collection("banners").add(docData);
+    deleteCached("control:overview");
 
     await writeAuditLog({
       actor: auth.session,

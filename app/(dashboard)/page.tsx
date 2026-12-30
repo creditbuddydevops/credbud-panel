@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Palette,
   LayoutTemplate,
@@ -125,29 +126,47 @@ const QUICK_MODULES = [
 ];
 
 export default function OverviewPage() {
-  const { data: stats } = useOverviewStats();
-  const [control, setControl] = useState<ControlOverview | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const queryClient = useQueryClient();
+  const { data: stats, refetch: refetchStats } = useOverviewStats();
   const [mounted, setMounted] = useState(false);
 
-  const loadControl = async () => {
-    setLoading(true);
-    setError("");
-    try {
+  const controlQuery = useQuery<ControlOverview>({
+    queryKey: ["control-overview"],
+    queryFn: async () => {
       const res = await apiFetch<{ data: ControlOverview }>("/api/control/overview");
-      setControl(res.data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load remote control state.");
-    } finally {
-      setLoading(false);
+      return res.data;
+    },
+    staleTime: 60_000,
+    gcTime: 1000 * 60 * 15,
+  });
+
+  const control = controlQuery.data ?? null;
+  const loading = controlQuery.isFetching;
+  const error =
+    controlQuery.error instanceof Error ? controlQuery.error.message : "";
+
+  const loadControl = async (fresh = false) => {
+    if (fresh) {
+      try {
+        const [ctrlRes] = await Promise.all([
+          apiFetch<{ data: ControlOverview }>("/api/control/overview?fresh=1"),
+          queryClient.invalidateQueries({ queryKey: ["system-alerts"] }),
+          refetchStats(),
+        ]);
+        queryClient.setQueryData(["control-overview"], ctrlRes.data);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to refresh overview");
+      }
+      return;
     }
+    await controlQuery.refetch();
   };
 
   useEffect(() => {
     setMounted(true);
-    loadControl();
-    const handler = () => loadControl();
+    const handler = () => {
+      loadControl(true);
+    };
     window.addEventListener("creditbuddy:refresh", handler);
     return () => window.removeEventListener("creditbuddy:refresh", handler);
   }, []);
@@ -163,7 +182,10 @@ export default function OverviewPage() {
         method: "PUT",
         body: JSON.stringify({ ...currentRes.data, maintenanceMode: next }),
       });
-      setControl({ ...control, maintenanceMode: next });
+      queryClient.setQueryData<ControlOverview>(["control-overview"], (prev) =>
+        prev ? { ...prev, maintenanceMode: next } : prev
+      );
+      await queryClient.invalidateQueries({ queryKey: ["system-alerts"] });
       toast.success(next ? "Maintenance mode enabled on Android app" : "App returned to normal live mode");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to toggle maintenance");
@@ -198,7 +220,7 @@ export default function OverviewPage() {
 
         <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={loadControl}
+            onClick={() => loadControl(true)}
             className="inline-flex items-center gap-2 px-3 py-2 text-xs font-semibold rounded-xl border border-border bg-surface hover:bg-surface-elevated transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />

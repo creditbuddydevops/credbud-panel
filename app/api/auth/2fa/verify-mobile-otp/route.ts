@@ -7,6 +7,7 @@ import {
   createMfaSession,
   verifyOtpChallenge,
 } from "@/lib/auditor";
+import { generateBackupCodes, hashBackupCode } from "@/lib/mfaCrypto";
 import { checkRateLimit, safeErrorMessage, writeAuditLog } from "@/lib/security";
 
 const VerifyPhoneSchema = z.object({
@@ -44,23 +45,45 @@ export async function POST(req: NextRequest) {
     const { adminDb } = await import("@/lib/firebaseAdmin");
     const db = adminDb();
     const secretRef = db.collection("auditor_secrets").doc(auth.session.uid);
-    const secretData = (await secretRef.get()).data() || {};
-    const verifiedPhone = String(secretData.mobilePhone || secretData.pendingMobilePhone || "");
+    const auditorRef = db.collection("auditor").doc(auth.session.uid);
+    const [secretSnap, auditorSnap] = await Promise.all([secretRef.get(), auditorRef.get()]);
+    const secretData = secretSnap.data() || {};
+    const auditorData = auditorSnap.data() || {};
+    const verifiedPhone = String(
+      secretData.mobilePhone || secretData.pendingMobilePhone || auditorData.phone || ""
+    ).replace(/\D/g, "").slice(-10);
 
+    const existingHashes = Array.isArray(secretData.backupCodeHashes)
+      ? secretData.backupCodeHashes
+      : [];
+    const issuedBackupCodes = existingHashes.length === 0 ? generateBackupCodes(8) : undefined;
+    const nextHashes = issuedBackupCodes
+      ? issuedBackupCodes.map((code) => hashBackupCode(auth.session.uid, code))
+      : existingHashes;
+
+    const secretPatch: Record<string, unknown> = {
+      mobileOtpEnabled: true,
+      backupCodeHashes: nextHashes,
+    };
+    const mfaPatch: Record<string, unknown> = {
+      enrolled: true,
+      mobileOtpEnabled: true,
+      backupCodesRemaining: nextHashes.length,
+    };
     if (verifiedPhone) {
-      await secretRef.set(
-        { mobilePhone: verifiedPhone, pendingMobilePhone: null, mobileOtpEnabled: true },
-        { merge: true }
-      );
-      await db.collection("auditor").doc(auth.session.uid).set(
-        {
-          phone: verifiedPhone,
-          mfa: { enrolled: true, mobileOtpEnabled: true },
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      );
+      secretPatch.mobilePhone = verifiedPhone;
+      secretPatch.pendingMobilePhone = null;
     }
+
+    await secretRef.set(secretPatch, { merge: true });
+    await auditorRef.set(
+      {
+        ...(verifiedPhone ? { phone: verifiedPhone } : {}),
+        mfa: mfaPatch,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    );
 
     const mfaSession = await createMfaSession({
       uid: auth.session.uid,
@@ -78,7 +101,11 @@ export async function POST(req: NextRequest) {
       req,
     });
 
-    const response = NextResponse.json({ success: true, message: "Mobile 2FA verified." });
+    const response = NextResponse.json({
+      success: true,
+      message: "Mobile 2FA verified.",
+      backupCodes: issuedBackupCodes,
+    });
     response.cookies.set(MFA_COOKIE_NAME, mfaSession.cookieValue, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",

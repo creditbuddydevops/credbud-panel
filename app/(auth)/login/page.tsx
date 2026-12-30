@@ -94,6 +94,10 @@ function LoginForm() {
       const code = (err as { code?: string })?.code;
       if (code === "auth/popup-closed-by-user") {
         setErrorMsg("Google sign-in popup was closed.");
+      } else if (code === "auth/popup-blocked") {
+        setErrorMsg("Browser blocked the Google sign-in popup. Allow popups for this site and try again.");
+      } else if (code === "auth/cancelled-popup-request") {
+        setErrorMsg("Another Google sign-in popup is already open. Close it and try again.");
       } else if (code === "auth/unauthorized-domain") {
         setErrorMsg("Add this domain under Authentication → Settings → Authorized domains in creditbuddy-main.");
       } else if (code === "auth/invalid-api-key") {

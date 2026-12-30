@@ -261,6 +261,15 @@ export default function AdsControlPage() {
               <option value="earn_banner">Earn banner</option>
               <option value="interstitial_soft">Soft interstitial</option>
             </select>
+            <p className="text-[11px] text-text-muted">
+              {draft.placement === "watch_earn"
+                ? "Shows in Earn under Watch & earn."
+                : draft.placement === "home_native"
+                ? "Shows as a sponsored card on Home."
+                : draft.placement === "earn_banner"
+                ? "Shows as a sponsored banner on Earn."
+                : "Not auto-shown in the current Android build."}
+            </p>
           </div>
           <div className="sm:col-span-2 space-y-1.5">
             <label className="text-xs font-medium">Description</label>

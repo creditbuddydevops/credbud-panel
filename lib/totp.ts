@@ -52,6 +52,7 @@ export function verifyTotpToken(token: string, secret: string): boolean {
     const result = verifySync({
       token: cleanToken,
       secret: cleanSecret,
+      epochTolerance: 30,
     });
     return Boolean(result && result.valid);
   } catch {

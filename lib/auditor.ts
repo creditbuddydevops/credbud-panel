@@ -254,8 +254,10 @@ export async function createMfaSession(params: {
 
 export async function revokeAllAuditorSessions(uid: string): Promise<number> {
   const { adminDb } = await import("./firebaseAdmin");
+  const { deleteCachedByPrefix } = await import("./cache");
   const db = adminDb();
   const snap = await db.collection("auditor_sessions").where("uid", "==", uid).where("revoked", "==", false).get();
+  deleteCachedByPrefix("auth:");
   if (snap.empty) return 0;
 
   const batch = db.batch();
@@ -296,6 +298,19 @@ export async function createOtpChallenge(params: {
   });
 
   return { ok: true, code };
+}
+
+export async function clearOtpChallenge(
+  uid: string,
+  purpose: "email_2fa" | "mobile_2fa"
+): Promise<void> {
+  try {
+    const { adminDb } = await import("./firebaseAdmin");
+    const keyHash = sha256Hex(`${uid}:${purpose}`);
+    await adminDb().collection("auditor_otps").doc(keyHash).delete();
+  } catch {
+    // Ignore cleanup errors
+  }
 }
 
 export async function verifyOtpChallenge(params: {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { auth, signOut } from "@/lib/firebaseClient";
 
@@ -21,61 +21,52 @@ function computeInitials(name: string): string {
   return (name.slice(0, 2) || "CB").toUpperCase();
 }
 
+const FALLBACK_PROFILE: CurrentUserProfile = {
+  uid: "",
+  email: "",
+  displayName: "Admin",
+  initials: "CB",
+  role: "Viewer",
+  loading: false,
+};
+
 export function useCurrentUser() {
   const router = useRouter();
-  const [profile, setProfile] = useState<CurrentUserProfile>({
-    uid: "",
-    email: "",
-    displayName: "Admin",
-    initials: "CB",
-    role: "Viewer",
-    loading: true,
+  const queryClient = useQueryClient();
+
+  const { data, isLoading } = useQuery<CurrentUserProfile>({
+    queryKey: ["current-user"],
+    queryFn: async () => {
+      const res = await fetch("/api/auth/session", { credentials: "same-origin" });
+      if (!res.ok) return FALLBACK_PROFILE;
+      const json = await res.json();
+      const user = json?.user;
+      if (!user) return FALLBACK_PROFILE;
+      const displayName = user.displayName || user.email?.split("@")[0] || "Admin";
+      return {
+        uid: user.uid || "",
+        email: user.email || "",
+        displayName,
+        initials: computeInitials(displayName),
+        role: user.role || "Admin",
+        loading: false,
+      };
+    },
+    staleTime: 1000 * 60 * 5,
+    gcTime: 1000 * 60 * 30,
+    retry: 1,
   });
-
-  useEffect(() => {
-    let active = true;
-
-    fetch("/api/auth/session", { credentials: "same-origin" })
-      .then(async (res) => {
-        if (!active) return;
-        if (!res.ok) {
-          setProfile((prev) => ({ ...prev, loading: false }));
-          return;
-        }
-        const data = await res.json();
-        const user = data?.user;
-        if (user) {
-          const displayName = user.displayName || user.email?.split("@")[0] || "Admin";
-          setProfile({
-            uid: user.uid || "",
-            email: user.email || "",
-            displayName,
-            initials: computeInitials(displayName),
-            role: user.role || "Admin",
-            loading: false,
-          });
-        } else {
-          setProfile((prev) => ({ ...prev, loading: false }));
-        }
-      })
-      .catch(() => {
-        if (active) setProfile((prev) => ({ ...prev, loading: false }));
-      });
-
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const logout = async () => {
     try {
       await fetch("/api/auth/session", { method: "DELETE", credentials: "same-origin" });
       await signOut(auth).catch(() => {});
+      queryClient.clear();
     } finally {
       router.push("/login");
       router.refresh();
     }
   };
 
-  return { ...profile, logout };
+  return { ...(data || FALLBACK_PROFILE), loading: isLoading, logout };
 }

@@ -45,7 +45,7 @@ export const useUiStore = create<UiState>((set) => ({
   environment: 'production',
   setEnvironment: (env) => set({ environment: env }),
 
-  autoRefreshInterval: 30,
+  autoRefreshInterval: 60,
   setAutoRefreshInterval: (seconds) => set({ autoRefreshInterval: seconds }),
 
   isCommandPaletteOpen: false,

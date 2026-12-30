@@ -71,8 +71,17 @@ function InviteInner() {
       const result = await signInWithPopup(auth, googleProvider);
       const idToken = await result.user.getIdToken(true);
       await acceptWithIdToken(idToken);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Google sign-in failed");
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === "auth/popup-closed-by-user") {
+        setErrorMsg("Google sign-in popup was closed.");
+      } else if (code === "auth/popup-blocked") {
+        setErrorMsg("Browser blocked the Google sign-in popup. Allow popups for this site and try again.");
+      } else if (code === "auth/cancelled-popup-request") {
+        setErrorMsg("Another Google sign-in popup is already open. Close it and try again.");
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : "Google sign-in failed");
+      }
     } finally {
       setLoading(false);
     }

@@ -1,18 +1,17 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Search,
   RefreshCw,
   Sun,
   Moon,
-  Bell,
   ShieldCheck,
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useUiStore, DateRangeOption } from "@/store/useUiStore";
+import { NotificationCenter } from "@/components/layout/NotificationCenter";
 import { cn } from "@/lib/utils";
 
 const ROUTE_TITLES: Record<string, string> = {
@@ -136,13 +135,7 @@ export function Topbar() {
           )}
         </button>
 
-        <Link
-          href="/control/complaints"
-          title="Open complaints inbox"
-          className="p-2 rounded-lg border border-border text-text-muted hover:text-text-primary bg-surface-elevated transition-colors inline-flex items-center justify-center"
-        >
-          <Bell className="w-4 h-4" />
-        </Link>
+        <NotificationCenter />
       </div>
     </header>
   );

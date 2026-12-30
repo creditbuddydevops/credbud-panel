@@ -1,12 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePrimarySession } from "@/lib/auth";
-import { createOtpChallenge } from "@/lib/auditor";
+import { clearOtpChallenge, createOtpChallenge } from "@/lib/auditor";
 import { checkRateLimit, safeErrorMessage } from "@/lib/security";
 
 const SendPhoneSchema = z.object({
   phone: z.string().max(16).optional(),
 });
+
+function normalizeIndianPhone(value: unknown): string {
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
 
 export async function POST(req: NextRequest) {
   const auth = await requirePrimarySession(req);
@@ -28,6 +33,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  let challengeCreated = false;
+
   try {
     const raw = await req.json().catch(() => ({}));
     const parsed = SendPhoneSchema.safeParse(raw);
@@ -37,23 +44,34 @@ export async function POST(req: NextRequest) {
 
     const { adminDb } = await import("@/lib/firebaseAdmin");
     const db = adminDb();
-    const secretSnap = await db.collection("auditor_secrets").doc(auth.session.uid).get();
-    const savedPhone = String(secretSnap.data()?.mobilePhone || "");
-    const inputPhone = (parsed.data.phone || savedPhone).replace(/\D/g, "").slice(-10);
+    const [secretSnap, auditorSnap] = await Promise.all([
+      db.collection("auditor_secrets").doc(auth.session.uid).get(),
+      db.collection("auditor").doc(auth.session.uid).get(),
+    ]);
+
+    const secretPhone = normalizeIndianPhone(secretSnap.data()?.mobilePhone);
+    const profilePhone = normalizeIndianPhone(auditorSnap.data()?.phone);
+    const savedPhone = /^[6-9]\d{9}$/.test(secretPhone)
+      ? secretPhone
+      : /^[6-9]\d{9}$/.test(profilePhone)
+      ? profilePhone
+      : "";
+    const inputPhone = normalizeIndianPhone(parsed.data.phone || savedPhone);
 
     if (!/^[6-9]\d{9}$/.test(inputPhone)) {
       return NextResponse.json({ error: "Enter a valid 10-digit Indian mobile number." }, { status: 400 });
     }
 
+    const targetPhone = savedPhone || inputPhone;
+
     // Store pending phone so verify step binds it securely
-    if (!savedPhone) {
+    if (!secretPhone) {
       await db.collection("auditor_secrets").doc(auth.session.uid).set(
-        { pendingMobilePhone: inputPhone },
+        savedPhone ? { mobilePhone: savedPhone, pendingMobilePhone: null } : { pendingMobilePhone: inputPhone },
         { merge: true }
       );
     }
 
-    const targetPhone = savedPhone || inputPhone;
     const challenge = await createOtpChallenge({
       uid: auth.session.uid,
       purpose: "mobile_2fa",
@@ -63,12 +81,14 @@ export async function POST(req: NextRequest) {
     if (!challenge.ok || !challenge.code) {
       return NextResponse.json({ error: challenge.message || "Wait before resending" }, { status: 429 });
     }
+    challengeCreated = true;
 
+    const country = (process.env.RENFLAIR_DEFAULT_COUNTRY || "91").replace(/\D/g, "") || "91";
     const url = new URL("https://whatsapp.renflair.in/V1.php");
     url.searchParams.set("API", apiKey);
     url.searchParams.set("PHONE", targetPhone);
     url.searchParams.set("OTP", challenge.code);
-    url.searchParams.set("COUNTRY", process.env.RENFLAIR_DEFAULT_COUNTRY || "91");
+    url.searchParams.set("COUNTRY", country);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
@@ -79,15 +99,44 @@ export async function POST(req: NextRequest) {
     });
     clearTimeout(timer);
 
+    const responseText = await gatewayRes.text();
     if (!gatewayRes.ok) {
+      await clearOtpChallenge(auth.session.uid, "mobile_2fa");
       return NextResponse.json({ error: "WhatsApp/SMS gateway rejected request." }, { status: 502 });
+    }
+
+    try {
+      const body = JSON.parse(responseText) as {
+        status?: string | boolean;
+        message?: string;
+        error?: string;
+      };
+      const statusStr = String(body.status ?? "").toUpperCase();
+      if (statusStr === "ERROR" || statusStr === "FAILED" || statusStr === "FAIL" || statusStr === "FALSE") {
+        await clearOtpChallenge(auth.session.uid, "mobile_2fa");
+        return NextResponse.json(
+          { error: body.message || body.error || "WhatsApp/SMS gateway reported an error." },
+          { status: 502 }
+        );
+      }
+    } catch {
+      if (/\b(error|failed|invalid)\b/i.test(responseText)) {
+        await clearOtpChallenge(auth.session.uid, "mobile_2fa");
+        return NextResponse.json(
+          { error: "WhatsApp/SMS gateway reported an error." },
+          { status: 502 }
+        );
+      }
     }
 
     return NextResponse.json({
       success: true,
-      message: `Verification code sent to +91 ${targetPhone.slice(0, 2)}******${targetPhone.slice(-2)}`,
+      message: `Verification code sent to +${country} ${targetPhone.slice(0, 2)}******${targetPhone.slice(-2)}`,
     });
   } catch (err) {
+    if (challengeCreated) {
+      await clearOtpChallenge(auth.session.uid, "mobile_2fa");
+    }
     return NextResponse.json(
       { error: safeErrorMessage(err, "Failed to send verification code") },
       { status: 500 }

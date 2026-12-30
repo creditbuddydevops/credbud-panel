@@ -42,7 +42,7 @@ import {
 } from "lucide-react";
 import { useUiStore } from "@/store/useUiStore";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
-import { useIssues } from "@/hooks/queries/useErrors";
+import { useSystemAlerts } from "@/hooks/queries/useSystemAlerts";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -120,13 +120,9 @@ export function Sidebar() {
   const pathname = usePathname();
   const { sidebarCollapsed, toggleSidebar } = useUiStore();
   const currentUser = useCurrentUser();
-  const { data: issuesData } = useIssues();
-  const issuesList = Array.isArray(issuesData)
-    ? issuesData
-    : Array.isArray(issuesData?.issues)
-    ? issuesData.issues
-    : [];
-  const unresolvedIssues = issuesList.filter((i: any) => i.status !== "resolved").length;
+  const { counts } = useSystemAlerts();
+  const unresolvedIssues = counts.unresolvedIssues;
+  const openComplaints = counts.openComplaints;
 
   return (
     <aside
@@ -209,6 +205,11 @@ export function Sidebar() {
                     {!sidebarCollapsed && item.href === "/errors" && unresolvedIssues > 0 && (
                       <span className="ml-auto px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-danger/15 text-danger border border-danger/30">
                         {unresolvedIssues}
+                      </span>
+                    )}
+                    {!sidebarCollapsed && item.href === "/control/complaints" && openComplaints > 0 && (
+                      <span className="ml-auto px-1.5 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-warning/15 text-warning border border-warning/30">
+                        {openComplaints}
                       </span>
                     )}
                   </Link>

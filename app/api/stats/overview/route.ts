@@ -10,7 +10,8 @@ export async function GET(request: NextRequest) {
   const range = searchParams.get("range") || "24h";
   const customFrom = searchParams.get("from") || undefined;
   const customTo = searchParams.get("to") || undefined;
+  const fresh = searchParams.get("fresh") === "1";
 
-  const data = await getOverviewStats(range, customFrom, customTo);
+  const data = await getOverviewStats(range, customFrom, customTo, fresh);
   return NextResponse.json({ data });
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requirePermission } from "@/lib/auth";
+import { clearSessionCacheForUid, requirePermission } from "@/lib/auth";
 import { recordAuditorEvent, revokeAllAuditorSessions } from "@/lib/auditor";
 import { safeErrorMessage, sanitizeDocId, writeAuditLog } from "@/lib/security";
 
@@ -141,6 +141,7 @@ export async function PATCH(
     }
 
     await ref.set(docPatch, { merge: true });
+    clearSessionCacheForUid(uid);
 
     // Sync Firebase Auth custom claims immediately
     if (updates.role || updates.status) {

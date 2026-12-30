@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { getPrimarySession, getServerSession } from "@/lib/auth";
+import { clearSessionCacheForUid, getPrimarySession, getServerSession } from "@/lib/auth";
 import {
   MFA_COOKIE_NAME,
   getAuditorByUid,
@@ -182,6 +182,7 @@ export async function DELETE(req: NextRequest) {
   }
 
   if (primary) {
+    clearSessionCacheForUid(primary.uid);
     await recordAuditorEvent(primary.uid, {
       type: "logout",
       summary: "Signed out and revoked active MFA session",

@@ -8,6 +8,7 @@ import { checkRateLimit, safeErrorMessage, writeAuditLog } from "@/lib/security"
 
 const VerifyTotpSchema = z.object({
   token: z.string().regex(/^\d{6}$/, "Enter the 6-digit authenticator code"),
+  mode: z.enum(["verify", "enroll"]).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -35,8 +36,38 @@ export async function POST(req: NextRequest) {
     const snap = await secretRef.get();
     const d = snap.data() || {};
 
-    const isPendingEnrollment = Boolean(d.encPendingTotpSecret);
-    const encrypted = String(d.encPendingTotpSecret || d.encTotpSecret || "");
+    const requestedMode = parsed.data.mode;
+    const hasEnrolled = Boolean(d.totpEnabled && d.encTotpSecret);
+    const hasPending = Boolean(d.encPendingTotpSecret);
+
+    let isPendingEnrollment = false;
+    let encrypted = "";
+
+    if (requestedMode === "enroll") {
+      if (!hasPending) {
+        return NextResponse.json(
+          { error: "Authenticator setup has expired. Start setup again." },
+          { status: 400 }
+        );
+      }
+      isPendingEnrollment = true;
+      encrypted = String(d.encPendingTotpSecret);
+    } else if (requestedMode === "verify") {
+      if (!hasEnrolled) {
+        return NextResponse.json(
+          { error: "Authenticator app is not enrolled yet. Start setup first." },
+          { status: 400 }
+        );
+      }
+      encrypted = String(d.encTotpSecret);
+    } else if (hasEnrolled) {
+      // Backwards-compatible default: prefer already-enrolled secret so a stale pending setup cannot lock out users
+      encrypted = String(d.encTotpSecret);
+    } else if (hasPending) {
+      isPendingEnrollment = true;
+      encrypted = String(d.encPendingTotpSecret);
+    }
+
     if (!encrypted) {
       return NextResponse.json(
         { error: "Authenticator app is not enrolled yet. Start setup first." },
@@ -47,6 +78,11 @@ export async function POST(req: NextRequest) {
     const plainSecret = decryptSecret(encrypted);
     if (!plainSecret || !verifyTotpToken(parsed.data.token, plainSecret)) {
       return NextResponse.json({ error: "Invalid authenticator code." }, { status: 400 });
+    }
+
+    // Clear any abandoned pending setup once an already-enrolled secret succeeds
+    if (!isPendingEnrollment && hasPending) {
+      await secretRef.set({ encPendingTotpSecret: null }, { merge: true });
     }
 
     let issuedBackupCodes: string[] | undefined;
