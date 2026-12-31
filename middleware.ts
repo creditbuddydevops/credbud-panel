@@ -73,7 +73,8 @@ export function middleware(request: NextRequest) {
     pathname === "/api/mobile/otp/send" ||
     pathname === "/api/mobile/otp/verify" ||
     pathname === "/api/mobile/account/summary" ||
-    pathname === "/api/mobile/account/delete";
+    pathname === "/api/mobile/account/delete" ||
+    pathname === "/api/mobile/account/link-google";
 
   if (isPublicRoute) {
     return applySecurityHeaders(NextResponse.next());

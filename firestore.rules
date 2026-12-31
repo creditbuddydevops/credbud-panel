@@ -39,7 +39,7 @@ service cloud.firestore {
         'adminNote', 'updatedByAdminAt', 'updatedByAdminUid',
         'creditLimit', 'oneDayLimit', 'emergencyLimit', 'activeBalance',
         'coins', 'cibilScore', 'streakDays',
-        'isKycCompleted', 'isPhoneVerified', 'kycJson', 'dob', 'nameAsPerPan'
+        'isKycCompleted', 'isPhoneVerified', 'kycJson', 'nameAsPerPan'
       ];
       return !data.keys().hasAny(forbidden)
         && data.keys().size() <= 15
@@ -48,6 +48,7 @@ service cloud.firestore {
         && validOptionalString(data, 'name', 120)
         && validOptionalString(data, 'email', 160)
         && validOptionalString(data, 'phone', 24)
+        && validOptionalString(data, 'dob', 16)
         && validOptionalString(data, 'deviceId', 128)
         && validOptionalString(data, 'deviceModel', 120);
     }
@@ -59,7 +60,7 @@ service cloud.firestore {
         'adminNote', 'updatedByAdminAt', 'updatedByAdminUid',
         'creditLimit', 'oneDayLimit', 'emergencyLimit', 'activeBalance',
         'coins', 'cibilScore', 'streakDays',
-        'isKycCompleted', 'isPhoneVerified', 'kycJson', 'dob', 'nameAsPerPan'
+        'isKycCompleted', 'isPhoneVerified', 'kycJson', 'nameAsPerPan'
       ];
       let affected = request.resource.data.diff(resource.data).affectedKeys();
       return !affected.hasAny(lockedKeys)
@@ -67,6 +68,7 @@ service cloud.firestore {
         && validOptionalString(request.resource.data, 'name', 120)
         && validOptionalString(request.resource.data, 'email', 160)
         && validOptionalString(request.resource.data, 'phone', 24)
+        && validOptionalString(request.resource.data, 'dob', 16)
         && validOptionalString(request.resource.data, 'deviceId', 128)
         && validOptionalString(request.resource.data, 'deviceModel', 120);
     }
