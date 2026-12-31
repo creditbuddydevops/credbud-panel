@@ -105,20 +105,22 @@ export async function POST(req: NextRequest) {
         return { valid: false as const, error: "No active verification code. Request a new code." };
       }
       const d = snap.data() || {};
-      if (Date.now() > Number(d.expiresAtMs || 0)) {
-        tx.delete(docRef);
+      if (!d.otpHash || Date.now() > Number(d.expiresAtMs || 0)) {
+        // Clear active OTP only — preserve dailyCount / dailyWindowStartMs / sentAtMs so limits cannot be bypassed
+        tx.set(docRef, { otpHash: "", expiresAtMs: 0, attempts: 0 }, { merge: true });
         return { valid: false as const, error: "Verification code expired. Request a new code." };
       }
       const attempts = Number(d.attempts || 0);
       if (attempts >= OTP_MAX_ATTEMPTS) {
-        tx.delete(docRef);
+        tx.set(docRef, { otpHash: "", expiresAtMs: 0 }, { merge: true });
         return { valid: false as const, error: "Too many incorrect attempts. Request a new code." };
       }
       if (!timingSafeEqualStr(String(d.otpHash || ""), candidateHash)) {
         tx.set(docRef, { attempts: attempts + 1 }, { merge: true });
         return { valid: false as const, error: "Invalid verification code." };
       }
-      tx.delete(docRef);
+      // Clear OTP after successful verification while keeping persistent daily rate-limit counters intact
+      tx.set(docRef, { otpHash: "", expiresAtMs: 0, attempts: 0 }, { merge: true });
       return { valid: true as const };
     });
 

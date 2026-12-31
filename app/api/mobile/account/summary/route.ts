@@ -76,7 +76,13 @@ export async function POST(req: NextRequest) {
 
     const rawPhone = String(profile.phone || authRecord?.phoneNumber || decoded.phone_number || "");
     const rawEmail = String(profile.email || authRecord?.email || decoded.email || "");
-    const displayName = String(profile.name || authRecord?.displayName || "Member");
+    const profileName = String(profile.name || "").trim();
+    const authName = String(authRecord?.displayName || "").trim();
+    const displayName =
+      (profileName && profileName !== "Member" ? profileName : "") ||
+      (authName && authName !== "Member" ? authName : "") ||
+      (rawEmail ? rawEmail.split("@")[0] : "") ||
+      "Member";
 
     return NextResponse.json({
       data: {
