@@ -144,3 +144,93 @@ export function isValidMediaKey(key: string): boolean {
   const re = new RegExp(`^${escaped}\\/[a-z0-9_-]+\\/\\d{4}-\\d{2}\\/[a-f0-9-]{36}\\.[a-z0-9]{2,5}$`);
   return re.test(key);
 }
+
+/**
+ * Parses intrinsic image pixel dimensions strictly from binary container headers
+ * (PNG, GIF, JPEG, WebP) so upload limits never trust client-supplied FormData values.
+ * Returns null if the header is truncated or unrecognized.
+ */
+export function parseImageDimensions(
+  buf: Buffer,
+  mimeType: string
+): { width: number; height: number } | null {
+  try {
+    if (mimeType === "image/png" && buf.length >= 24) {
+      if (buf.subarray(12, 16).toString("ascii") !== "IHDR") return null;
+      const width = buf.readUInt32BE(16);
+      const height = buf.readUInt32BE(20);
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+
+    if (mimeType === "image/gif" && buf.length >= 10) {
+      const width = buf.readUInt16LE(6);
+      const height = buf.readUInt16LE(8);
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+
+    if (mimeType === "image/webp" && buf.length >= 30) {
+      const chunk = buf.subarray(12, 16).toString("ascii");
+      if (chunk === "VP8X") {
+        const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+        const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      if (chunk === "VP8L" && buf.length >= 25 && buf[20] === 0x2f) {
+        const bits = buf.readUInt32LE(21);
+        const width = (bits & 0x3fff) + 1;
+        const height = ((bits >> 14) & 0x3fff) + 1;
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      if (chunk === "VP8 " && buf.length >= 30) {
+        // Keyframe signature 9D 01 2A at offset 23..25
+        if (buf[23] === 0x9d && buf[24] === 0x01 && buf[25] === 0x2a) {
+          const width = buf.readUInt16LE(26) & 0x3fff;
+          const height = buf.readUInt16LE(28) & 0x3fff;
+          return width > 0 && height > 0 ? { width, height } : null;
+        }
+      }
+      return null;
+    }
+
+    if (mimeType === "image/jpeg" && buf.length >= 4) {
+      let offset = 2; // Skip FFD8
+      while (offset + 4 < buf.length) {
+        if (buf[offset] !== 0xff) {
+          offset += 1;
+          continue;
+        }
+        while (offset < buf.length && buf[offset] === 0xff) offset += 1;
+        if (offset >= buf.length) break;
+        const marker = buf[offset];
+        offset += 1;
+
+        if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+          continue;
+        }
+        if (offset + 2 > buf.length) break;
+        const segLen = buf.readUInt16BE(offset);
+        if (segLen < 2 || offset + segLen > buf.length) break;
+
+        // SOF0..SOF3, SOF5..SOF7, SOF9..SOF11, SOF13..SOF15
+        if (
+          (marker >= 0xc0 && marker <= 0xc3) ||
+          (marker >= 0xc5 && marker <= 0xc7) ||
+          (marker >= 0xc9 && marker <= 0xcb) ||
+          (marker >= 0xcd && marker <= 0xcf)
+        ) {
+          if (segLen >= 7) {
+            const height = buf.readUInt16BE(offset + 3);
+            const width = buf.readUInt16BE(offset + 5);
+            return width > 0 && height > 0 ? { width, height } : null;
+          }
+          return null;
+        }
+        offset += segLen;
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}

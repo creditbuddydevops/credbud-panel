@@ -62,6 +62,7 @@ export function middleware(request: NextRequest) {
     pathname === "/login" ||
     pathname === "/invite" ||
     pathname === "/status" ||
+    pathname === "/delete-account" ||
     pathname === "/api/public/status" ||
     pathname === "/api/auth/session" ||
     pathname === "/api/team/invite" ||
@@ -70,7 +71,9 @@ export function middleware(request: NextRequest) {
     pathname === "/api/ingest" ||
     pathname === "/api/media/public" ||
     pathname === "/api/mobile/otp/send" ||
-    pathname === "/api/mobile/otp/verify";
+    pathname === "/api/mobile/otp/verify" ||
+    pathname === "/api/mobile/account/summary" ||
+    pathname === "/api/mobile/account/delete";
 
   if (isPublicRoute) {
     return applySecurityHeaders(NextResponse.next());

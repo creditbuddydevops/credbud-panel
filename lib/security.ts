@@ -10,14 +10,21 @@ const rateBuckets = new Map<string, RateBucket>();
 const MAX_BUCKETS = 10_000;
 
 export function getClientIp(req: NextRequest): string {
-  // M-02 fix: prefer platform-verified IP headers; only trust proxy forwarded chains when TRUST_PROXY=true
-  const vercelIp = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
-  if (vercelIp) return vercelIp.slice(0, 64);
+  // M-02 fix: only trust platform forwarding headers when the runtime or TRUST_PROXY_PLATFORM explicitly confirms the proxy
+  const platform = (process.env.TRUST_PROXY_PLATFORM || "").toLowerCase();
+  const trustProxy = process.env.TRUST_PROXY === "true";
 
-  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
-  if (cfIp) return cfIp.slice(0, 64);
+  if (process.env.VERCEL === "1" || platform === "vercel" || trustProxy) {
+    const vercelIp = req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+    if (vercelIp) return vercelIp.slice(0, 64);
+  }
 
-  if (process.env.TRUST_PROXY === "true") {
+  if (platform === "cloudflare" || trustProxy) {
+    const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+    if (cfIp) return cfIp.slice(0, 64);
+  }
+
+  if (trustProxy || platform === "proxy") {
     const realIp = req.headers.get("x-real-ip")?.trim();
     if (realIp) return realIp.slice(0, 64);
     const fwd = req.headers.get("x-forwarded-for");
@@ -218,7 +225,12 @@ export async function writeAuditLog(entry: AuditEntryInput): Promise<void> {
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
-    console.error("[audit] Failed to persist audit entry:", err instanceof Error ? err.message : err);
+    console.error("[audit][CRITICAL] Failed to persist audit entry:", {
+      action: entry.action,
+      target: entry.target,
+      actorUid: entry.actor.uid,
+      reason: err instanceof Error ? err.message.slice(0, 120) : "unknown",
+    });
   }
 }
 

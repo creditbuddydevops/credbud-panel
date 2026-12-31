@@ -48,7 +48,10 @@ export function getBigQueryConfig(): BigQueryConfig | null {
   });
 
   if (!parsed.success) {
-    console.error("Invalid BigQuery configuration:", parsed.error);
+    console.error(
+      "Invalid BigQuery configuration fields:",
+      parsed.error.issues.map((i) => i.path.join(".")).filter(Boolean).join(", ")
+    );
     return null;
   }
 

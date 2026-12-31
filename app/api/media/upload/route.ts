@@ -9,11 +9,16 @@ import {
 import { getMediaLimitsConfig } from "@/lib/media/serverConfig";
 import {
   buildMediaKey,
+  deleteR2Object,
   isR2Configured,
   putR2Object,
   resolvePublicMediaUrl,
 } from "@/lib/media/r2";
-import { detectSafeFileType, validateAgainstLimits } from "@/lib/media/validation";
+import {
+  detectSafeFileType,
+  parseImageDimensions,
+  validateAgainstLimits,
+} from "@/lib/media/validation";
 import {
   checkRateLimit,
   safeErrorMessage,
@@ -72,11 +77,6 @@ export async function POST(req: NextRequest) {
       )
     ).slice(0, 10);
 
-    const widthVal = Number(form.get("width") || 0);
-    const heightVal = Number(form.get("height") || 0);
-    const width = Number.isFinite(widthVal) && widthVal > 0 && widthVal <= 16000 ? Math.trunc(widthVal) : null;
-    const height = Number.isFinite(heightVal) && heightVal > 0 && heightVal <= 16000 ? Math.trunc(heightVal) : null;
-
     const limits = await getMediaLimitsConfig();
 
     // Early size ceiling before reading full buffer into memory
@@ -108,30 +108,64 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: limitCheck.error }, { status: 413 });
     }
 
-    if (
-      detected.kind === "image" &&
-      ((width && width > limits.maxImageWidthPx) || (height && height > limits.maxImageHeightPx))
-    ) {
-      return NextResponse.json(
-        {
-          error: `Image dimensions exceed the ${limits.maxImageWidthPx}×${limits.maxImageHeightPx}px limit. Use the crop/resize tool first.`,
-        },
-        { status: 400 }
-      );
+    // H-04 fix: derive image dimensions strictly from binary file headers (never trust client FormData)
+    let width: number | null = null;
+    let height: number | null = null;
+    if (detected.kind === "image") {
+      const dims = parseImageDimensions(buffer, detected.mimeType);
+      if (!dims) {
+        return NextResponse.json(
+          { error: "Unable to verify image dimensions from file header. Re-export the image and retry." },
+          { status: 400 }
+        );
+      }
+      if (dims.width > limits.maxImageWidthPx || dims.height > limits.maxImageHeightPx) {
+        return NextResponse.json(
+          {
+            error: `Image dimensions (${dims.width}×${dims.height}px) exceed the ${limits.maxImageWidthPx}×${limits.maxImageHeightPx}px limit. Use the crop/resize tool first.`,
+          },
+          { status: 400 }
+        );
+      }
+      width = dims.width;
+      height = dims.height;
     }
 
     const { adminDb } = await import("@/lib/firebaseAdmin");
     const db = adminDb();
-
-    // Check total storage quota against tracked assets
-    const allSnap = await db.collection("media_assets").select("sizeBytes", "sha256", "key", "url").get();
-    let totalBytesUsed = 0;
     const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
-    for (const d of allSnap.docs) {
-      totalBytesUsed += Number(d.data()?.sizeBytes || 0);
-    }
     const quotaBytes = limits.totalQuotaGb * 1024 * 1024 * 1024;
-    if (totalBytesUsed + buffer.length > quotaBytes) {
+    const usageRef = db.collection("media_config").doc("usage");
+
+    // M-05 fix: atomically reserve storage quota inside a Firestore transaction instead of scanning all docs every upload
+    const existingUsage = await usageRef.get();
+    if (!existingUsage.exists) {
+      const seedSnap = await db.collection("media_assets").select("sizeBytes").get();
+      let seedBytes = 0;
+      for (const d of seedSnap.docs) seedBytes += Number(d.data()?.sizeBytes || 0);
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(usageRef);
+        if (!snap.exists) {
+          tx.set(usageRef, { totalBytesUsed: seedBytes, initializedAt: new Date().toISOString() });
+        }
+      });
+    }
+
+    const quotaReserved = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(usageRef);
+      const currentBytes = Math.max(0, Number(snap.data()?.totalBytesUsed || 0));
+      if (currentBytes + buffer.length > quotaBytes) {
+        return false;
+      }
+      tx.set(
+        usageRef,
+        { totalBytesUsed: currentBytes + buffer.length, updatedAt: new Date().toISOString() },
+        { merge: true }
+      );
+      return true;
+    });
+
+    if (!quotaReserved) {
       return NextResponse.json(
         {
           error: `Storage quota exceeded (${limits.totalQuotaGb} GB cap). Delete unused assets or raise the quota in Media Limits.`,
@@ -140,14 +174,33 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const releaseReservedQuota = async () => {
+      await db
+        .runTransaction(async (tx) => {
+          const snap = await tx.get(usageRef);
+          const currentBytes = Math.max(0, Number(snap.data()?.totalBytesUsed || 0));
+          tx.set(
+            usageRef,
+            { totalBytesUsed: Math.max(0, currentBytes - buffer.length), updatedAt: new Date().toISOString() },
+            { merge: true }
+          );
+        })
+        .catch(() => {});
+    };
+
     const key = buildMediaKey(folder, detected.ext);
-    await putR2Object({
-      key,
-      body: buffer,
-      contentType: detected.mimeType,
-      disposition: detected.disposition,
-      safeOriginalName: `${title}.${detected.ext}`,
-    });
+    try {
+      await putR2Object({
+        key,
+        body: buffer,
+        contentType: detected.mimeType,
+        disposition: detected.disposition,
+        safeOriginalName: `${title}.${detected.ext}`,
+      });
+    } catch (uploadErr) {
+      await releaseReservedQuota();
+      throw uploadErr;
+    }
 
     const url = resolvePublicMediaUrl(key);
     const now = new Date().toISOString();
@@ -172,7 +225,14 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
     };
 
-    const ref = await db.collection("media_assets").add(record);
+    let ref;
+    try {
+      ref = await db.collection("media_assets").add(record);
+    } catch (dbErr) {
+      await deleteR2Object(key).catch(() => {});
+      await releaseReservedQuota();
+      throw dbErr;
+    }
 
     await writeAuditLog({
       actor: auth.session,

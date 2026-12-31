@@ -92,6 +92,21 @@ export async function PATCH(
 
     const before = snap.data() || {};
     const updates = parsed.data;
+    const targetRole = String(before.role || "Viewer");
+
+    // H-01 fix: enforce role hierarchy — only an Owner may modify an Owner account or assign Owner
+    if (targetRole === "Owner" && auth.session.role !== "Owner") {
+      return NextResponse.json(
+        { error: "Forbidden: only an Owner can modify an Owner account." },
+        { status: 403 }
+      );
+    }
+    if ((updates.role as string | undefined) === "Owner" && auth.session.role !== "Owner") {
+      return NextResponse.json(
+        { error: "Forbidden: only an Owner can assign the Owner role." },
+        { status: 403 }
+      );
+    }
 
     // Prevent Admin from locking themselves out or leaving zero active Admins
     const isSelf = uid === auth.session.uid;

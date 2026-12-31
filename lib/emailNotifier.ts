@@ -1,5 +1,6 @@
 import { isEmailOtpConfigured, sendEmailViaResend } from "./auditor";
 import { withCache } from "./cache";
+import { resolveDashboardBaseUrl } from "./dashboardUrl";
 import type { AdminRole } from "@/types";
 
 export type AlertSeverityTag = "critical" | "warning" | "info" | "resolved";
@@ -28,8 +29,7 @@ function escapeHtml(raw: string): string {
 }
 
 function getBaseDashboardUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_DASHBOARD_URL?.trim().replace(/\/+$/, "");
-  return configured || "https://panel.creditbuddy.org.in";
+  return resolveDashboardBaseUrl();
 }
 
 function shouldSendWithCooldown(key: string, cooldownMs: number): boolean {

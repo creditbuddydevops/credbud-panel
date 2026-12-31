@@ -9,6 +9,7 @@ import {
   signMfaCookieValue,
 } from "./mfaCrypto";
 import { getClientIp, sanitizeText, timingSafeEqualStr } from "./security";
+import { DEFAULT_DASHBOARD_URL, resolveDashboardBaseUrl } from "./dashboardUrl";
 
 export const MFA_COOKIE_NAME = "__mfa";
 export const MFA_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 3; // 3 days (re-verify 2FA after 3 days)
@@ -431,9 +432,8 @@ export async function sendEmailViaResend(params: {
   }
 }
 
-export const DEFAULT_DASHBOARD_URL = "https://panel.creditbuddy.org.in";
+export { DEFAULT_DASHBOARD_URL };
 
 export function getInviteBaseUrl(_req?: NextRequest): string {
-  const configured = process.env.NEXT_PUBLIC_DASHBOARD_URL?.trim().replace(/\/+$/, "");
-  return configured || DEFAULT_DASHBOARD_URL;
+  return resolveDashboardBaseUrl();
 }

@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
     const db = adminDb();
     const [logsSnap, auditorsSnap, activeSessionsSnap] = await Promise.all([
-      db.collection("admin_audit").limit(150).get(),
+      db.collection("admin_audit").orderBy("timestamp", "desc").limit(150).get(),
       db.collection("auditor").where("status", "==", "active").count().get().catch(() => null),
       db.collection("auditor_sessions").where("revoked", "==", false).count().get().catch(() => null),
     ]);

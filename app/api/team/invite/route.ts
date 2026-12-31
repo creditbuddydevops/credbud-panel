@@ -2,9 +2,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission } from "@/lib/auth";
 import { sha256Hex } from "@/lib/mfaCrypto";
 import { maskPii } from "@/lib/rbac";
-import { safeErrorMessage, sanitizeDocId, writeAuditLog } from "@/lib/security";
+import { checkRateLimit, getClientIp, safeErrorMessage, sanitizeDocId, writeAuditLog } from "@/lib/security";
 
 export async function GET(req: NextRequest) {
+  const rl = checkRateLimit(`invite-check:${getClientIp(req)}`, 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Too many invitation checks. Try again shortly." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
+
   const rawToken = req.nextUrl.searchParams.get("token") || "";
   if (!/^[a-f0-9]{64}$/.test(rawToken)) {
     return NextResponse.json({ error: "Invalid invitation token" }, { status: 400 });

@@ -8,9 +8,11 @@ export async function getCrashlyticsOverview(
   const config = getBigQueryConfig();
   if (!config) return null;
 
+  const projectId = sanitizeIdentifier(config.projectId);
   const dataset = sanitizeIdentifier(config.crashlyticsDataset);
   const prefix = sanitizeIdentifier(config.crashlyticsTablePrefix);
-  const tableName = `\`${config.projectId}.${dataset}.${prefix}_ANDROID\``;
+  const tableName = `\`${projectId}.${dataset}.${prefix}_ANDROID\``;
+  const safeDays = Math.min(Math.max(1, Math.trunc(rangeDays || 7)), config.maxRangeDays);
 
   const sql = `
     SELECT
@@ -31,7 +33,7 @@ export async function getCrashlyticsOverview(
       anrCount: number;
       affectedInstallations: number;
     }>(sql, {
-      params: { rangeDays },
+      params: { rangeDays: safeDays },
       labels: { app: "pulse", page: "crashlytics_overview" },
     });
 
@@ -55,8 +57,8 @@ export async function getCrashlyticsOverview(
       affectedInstallations: Number(row.affectedInstallations || 0),
       crashFreeUsersRate: 99.8,
     };
-  } catch (error: any) {
-    console.warn("Crashlytics BigQuery query fallback (table may not exist yet):", error.message);
+  } catch {
+    console.warn("Crashlytics BigQuery query fallback (table may not exist yet)");
     return null;
   }
 }
@@ -68,9 +70,12 @@ export async function getCrashlyticsIssues(
   const config = getBigQueryConfig();
   if (!config) return [];
 
+  const projectId = sanitizeIdentifier(config.projectId);
   const dataset = sanitizeIdentifier(config.crashlyticsDataset);
   const prefix = sanitizeIdentifier(config.crashlyticsTablePrefix);
-  const tableName = `\`${config.projectId}.${dataset}.${prefix}_ANDROID\``;
+  const tableName = `\`${projectId}.${dataset}.${prefix}_ANDROID\``;
+  const safeDays = Math.min(Math.max(1, Math.trunc(rangeDays || 7)), config.maxRangeDays);
+  const safeLimit = Math.min(Math.max(1, Math.trunc(limit || 50)), 200);
 
   const sql = `
     SELECT
@@ -94,7 +99,7 @@ export async function getCrashlyticsIssues(
 
   try {
     const { rows } = await runQuery<any>(sql, {
-      params: { rangeDays, limit },
+      params: { rangeDays: safeDays, limit: safeLimit },
       labels: { app: "pulse", page: "crashlytics_issues" },
     });
 
@@ -111,8 +116,8 @@ export async function getCrashlyticsIssues(
       topDevice: r.topDevice || "Android",
       topOs: r.topOs || "14",
     }));
-  } catch (error: any) {
-    console.warn("Crashlytics issues query fallback:", error.message);
+  } catch {
+    console.warn("Crashlytics issues query fallback");
     return [];
   }
 }

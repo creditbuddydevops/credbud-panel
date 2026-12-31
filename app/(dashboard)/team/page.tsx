@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/apiFetch";
+import { resolveDashboardBaseUrl } from "@/lib/dashboardUrl";
 import { ROLE_PERMISSIONS } from "@/lib/rbac";
 import { formatRelativeTime } from "@/lib/utils";
 import type { AdminRole } from "@/types";
@@ -68,9 +69,7 @@ interface AuditorDetail {
 
 type TeamTab = "directory" | "invites" | "roles";
 
-const TEAM_PANEL_URL = (
-  process.env.NEXT_PUBLIC_DASHBOARD_URL?.trim() || "https://panel.creditbuddy.org.in"
-).replace(/\/+$/, "") + "/";
+const TEAM_PANEL_URL = `${resolveDashboardBaseUrl()}/`;
 
 function initials(name: string, email: string): string {
   const src = (name || email || "A").trim();

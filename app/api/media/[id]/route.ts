@@ -84,11 +84,45 @@ export async function DELETE(
 
     const data = snap.data() || {};
     const key = String(data.key || "");
+    const sizeBytes = Math.max(0, Number(data.sizeBytes || 0));
 
-    if (key && isR2Configured()) {
-      await deleteR2Object(key).catch(() => {});
+    // H-05 fix: fail closed if R2 deletion fails so deleted records never leave orphaned public assets
+    if (key) {
+      if (!isR2Configured()) {
+        return NextResponse.json(
+          { error: "Media storage unavailable; asset was not deleted." },
+          { status: 503 }
+        );
+      }
+      try {
+        await deleteR2Object(key);
+      } catch (r2Err: unknown) {
+        const meta = r2Err as { name?: string; $metadata?: { httpStatusCode?: number } };
+        const notFound = meta?.name === "NoSuchKey" || meta?.$metadata?.httpStatusCode === 404;
+        if (!notFound) {
+          throw r2Err;
+        }
+      }
     }
+
     await ref.delete();
+
+    // M-05 fix: decrement atomic storage usage counter
+    if (sizeBytes > 0) {
+      const usageRef = adminDb().collection("media_config").doc("usage");
+      await adminDb()
+        .runTransaction(async (tx) => {
+          const uSnap = await tx.get(usageRef);
+          if (!uSnap.exists) return;
+          const current = Math.max(0, Number(uSnap.data()?.totalBytesUsed || 0));
+          tx.set(
+            usageRef,
+            { totalBytesUsed: Math.max(0, current - sizeBytes), updatedAt: new Date().toISOString() },
+            { merge: true }
+          );
+        })
+        .catch(() => {});
+    }
 
     await writeAuditLog({
       actor: auth.session,

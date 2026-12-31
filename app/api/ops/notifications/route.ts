@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requirePermission } from "@/lib/auth";
-import { safeErrorMessage, safeRouteOrUrl, sanitizeText, writeAuditLog } from "@/lib/security";
+import { checkRateLimit, safeErrorMessage, safeRouteOrUrl, sanitizeText, writeAuditLog } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 
@@ -45,6 +45,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requirePermission("notifications:send", req);
   if (auth.response) return auth.response;
+
+  const rl = checkRateLimit(`fcm-send:${auth.session.uid}`, 5, 10 * 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Notification broadcast rate limit reached. Please wait 10 minutes." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
 
   try {
     const raw = await req.json();

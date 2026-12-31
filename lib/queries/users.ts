@@ -12,7 +12,7 @@ export async function getUsers(search?: string, cursor?: string, limit: number =
 
     // Direct search by email / uid / phone if search query is provided
     if (search && search.trim().length > 0) {
-      const q = search.trim();
+      const q = search.trim().slice(0, 160);
       try {
         let userRecord = null;
         if (q.includes("@")) {

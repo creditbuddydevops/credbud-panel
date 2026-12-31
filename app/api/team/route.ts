@@ -8,7 +8,7 @@ import {
   sendEmailViaResend,
 } from "@/lib/auditor";
 import { generateTokenHex, sha256Hex } from "@/lib/mfaCrypto";
-import { safeErrorMessage, sanitizeText, writeAuditLog } from "@/lib/security";
+import { checkRateLimit, safeErrorMessage, sanitizeText, writeAuditLog } from "@/lib/security";
 
 const InviteCreateSchema = z.object({
   email: z.string().email("Enter a valid email address").max(160),
@@ -79,6 +79,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = await requirePermission("team:manage", req);
   if (auth.response) return auth.response;
+
+  const rl = checkRateLimit(`team-invite-create:${auth.session.uid}`, 10, 60 * 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Invite rate limit reached. Wait before sending more invitations." },
+      { status: 429, headers: { "Retry-After": String(rl.retryAfterSec) } }
+    );
+  }
 
   try {
     const raw = await req.json();

@@ -55,7 +55,7 @@ export async function POST(req: NextRequest) {
 
     const auth = adminAuth();
     const decodedToken = await auth.verifyIdToken(parsed.data.idToken, true);
-    if (decodedToken.email && decodedToken.email_verified !== true) {
+    if (!decodedToken.email || decodedToken.email_verified !== true) {
       return NextResponse.json(
         { error: "Access denied. Verify your email address before signing in." },
         { status: 403 }
@@ -85,10 +85,11 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // M-01 fix: fail closed to least-privilege Viewer on missing/malformed role claim
     const claimedRole: AdminRole =
       typeof decodedToken.role === "string" && ALLOWED_ROLES.includes(decodedToken.role as AdminRole)
         ? (decodedToken.role as AdminRole)
-        : "Admin";
+        : "Viewer";
 
     const auditor = await upsertAuditorOnLogin({
       uid: decodedToken.uid,

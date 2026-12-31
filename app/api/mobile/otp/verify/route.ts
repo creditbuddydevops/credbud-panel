@@ -48,12 +48,41 @@ export async function POST(req: NextRequest) {
     }
 
     // Play Console reviewer sandbox (env-driven only; mints strictly read-only custom claim)
+    // H-02 fix: enforce persistent Firestore attempt lockout (5 failures / 15m) before verifying static reviewer OTP
     const reviewerPhone = (process.env.PLAY_REVIEW_PHONE || "").replace(/\D/g, "").slice(-10);
     const reviewerOtp = (process.env.PLAY_REVIEW_OTP || "").trim();
     if (reviewerPhone && reviewerOtp && phone === reviewerPhone) {
-      if (!timingSafeEqualStr(parsed.data.otp, reviewerOtp)) {
-        return NextResponse.json({ error: "Invalid verification code." }, { status: 400 });
+      const db = adminDb();
+      const lockRef = db.collection("mobile_otps").doc(sha256Hex(`reviewer-lock:${phone}`));
+      const now = Date.now();
+      const LOCK_WINDOW_MS = 15 * 60_000;
+
+      const reviewerCheck = await db.runTransaction(async (tx) => {
+        const lockSnap = await tx.get(lockRef);
+        let attempts = 0;
+        let windowEndsAtMs = now + LOCK_WINDOW_MS;
+        if (lockSnap.exists) {
+          const d = lockSnap.data() || {};
+          if (now < Number(d.windowEndsAtMs || 0)) {
+            attempts = Number(d.attempts || 0);
+            windowEndsAtMs = Number(d.windowEndsAtMs);
+            if (attempts >= OTP_MAX_ATTEMPTS) {
+              return { ok: false as const, status: 429, error: "Too many incorrect attempts. Wait 15 minutes." };
+            }
+          }
+        }
+        if (!timingSafeEqualStr(parsed.data.otp, reviewerOtp)) {
+          tx.set(lockRef, { attempts: attempts + 1, windowEndsAtMs, updatedAtMs: now });
+          return { ok: false as const, status: 400, error: "Invalid verification code." };
+        }
+        tx.delete(lockRef);
+        return { ok: true as const };
+      });
+
+      if (!reviewerCheck.ok) {
+        return NextResponse.json({ error: reviewerCheck.error }, { status: reviewerCheck.status });
       }
+
       const customToken = await adminAuth().createCustomToken("play_reviewer_readonly", {
         reviewer: true,
         phone_number: `+91${phone}`,
@@ -102,11 +131,16 @@ export async function POST(req: NextRequest) {
     let userRecord;
     try {
       userRecord = await fbAuth.getUserByPhoneNumber(e164);
-    } catch {
-      userRecord = await fbAuth.createUser({
-        phoneNumber: e164,
-        displayName: "Member",
-      });
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code;
+      if (code === "auth/user-not-found") {
+        userRecord = await fbAuth.createUser({
+          phoneNumber: e164,
+          displayName: "Member",
+        });
+      } else {
+        throw err;
+      }
     }
 
     const customToken = await fbAuth.createCustomToken(userRecord.uid, {

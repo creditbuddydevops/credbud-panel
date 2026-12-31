@@ -46,8 +46,14 @@ export function getFirebaseAdminApp(): admin.app.App {
       }),
       projectId,
     });
+  } else if (
+    process.env.NODE_ENV === "production" &&
+    process.env.NEXT_PHASE !== "phase-production-build"
+  ) {
+    // L-03 fix: fail closed at production runtime instead of silently falling back to default credentials
+    throw new Error("Firebase Admin credentials are not configured.");
   } else {
-    // Fallback initialize for serverless without credentials or build phase
+    // Build phase / local dev fallback without credentials
     app = admin.initializeApp({
       projectId,
     });

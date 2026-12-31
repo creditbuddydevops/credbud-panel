@@ -6,12 +6,14 @@ export async function getActiveUsers(rangeDays: number = 7): Promise<GaActiveUse
   const config = getBigQueryConfig();
   if (!config) return null;
 
+  const projectId = sanitizeIdentifier(config.projectId);
   const dataset = sanitizeIdentifier(config.analyticsDataset);
-  const tableName = `\`${config.projectId}.${dataset}.events_*\``;
+  const tableName = `\`${projectId}.${dataset}.events_*\``;
+  const safeDays = Math.min(Math.max(1, Math.trunc(rangeDays || 7)), config.maxRangeDays);
 
   // Generate date strings YYYYMMDD
   const endDate = new Date();
-  const startDate = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
+  const startDate = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000);
   const formatDate = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
 
   const fromSuffix = formatDate(startDate);
@@ -51,8 +53,8 @@ export async function getActiveUsers(rangeDays: number = 7): Promise<GaActiveUse
       returningUsers: Math.max(0, totalUsers - newUsers),
       dailySeries: [],
     };
-  } catch (error: any) {
-    console.warn("GA4 BigQuery query fallback (table may not exist yet):", error.message);
+  } catch {
+    console.warn("GA4 BigQuery query fallback (table may not exist yet)");
     return null;
   }
 }
@@ -61,11 +63,13 @@ export async function getTopEvents(rangeDays: number = 7): Promise<Array<{ name:
   const config = getBigQueryConfig();
   if (!config) return [];
 
+  const projectId = sanitizeIdentifier(config.projectId);
   const dataset = sanitizeIdentifier(config.analyticsDataset);
-  const tableName = `\`${config.projectId}.${dataset}.events_*\``;
+  const tableName = `\`${projectId}.${dataset}.events_*\``;
+  const safeDays = Math.min(Math.max(1, Math.trunc(rangeDays || 7)), config.maxRangeDays);
 
   const endDate = new Date();
-  const startDate = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
+  const startDate = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000);
   const formatDate = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
 
   const fromSuffix = formatDate(startDate);
@@ -94,8 +98,8 @@ export async function getTopEvents(rangeDays: number = 7): Promise<Array<{ name:
       count: Number(r.count || 0),
       users: Number(r.users || 0),
     }));
-  } catch (error: any) {
-    console.warn("GA4 top events fallback:", error.message);
+  } catch {
+    console.warn("GA4 top events fallback");
     return [];
   }
 }
@@ -104,11 +108,13 @@ export async function getGeoDistribution(rangeDays: number = 7): Promise<Array<{
   const config = getBigQueryConfig();
   if (!config) return [];
 
+  const projectId = sanitizeIdentifier(config.projectId);
   const dataset = sanitizeIdentifier(config.analyticsDataset);
-  const tableName = `\`${config.projectId}.${dataset}.events_*\``;
+  const tableName = `\`${projectId}.${dataset}.events_*\``;
+  const safeDays = Math.min(Math.max(1, Math.trunc(rangeDays || 7)), config.maxRangeDays);
 
   const endDate = new Date();
-  const startDate = new Date(Date.now() - rangeDays * 24 * 60 * 60 * 1000);
+  const startDate = new Date(Date.now() - safeDays * 24 * 60 * 60 * 1000);
   const formatDate = (d: Date) => d.toISOString().slice(0, 10).replace(/-/g, "");
 
   const fromSuffix = formatDate(startDate);
@@ -136,8 +142,8 @@ export async function getGeoDistribution(rangeDays: number = 7): Promise<Array<{
       country: r.country,
       users: Number(r.users || 0),
     }));
-  } catch (error: any) {
-    console.warn("GA4 geo distribution fallback:", error.message);
+  } catch {
+    console.warn("GA4 geo distribution fallback");
     return [];
   }
 }

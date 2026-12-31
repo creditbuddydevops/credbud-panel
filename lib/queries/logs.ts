@@ -1,4 +1,5 @@
 import { adminDb, isAdminConfigured } from "@/lib/firebaseAdmin";
+import { sanitizeDocId } from "@/lib/security";
 import { timestampToISO } from "@/lib/timeUtils";
 
 export interface LogFilterParams {
@@ -33,21 +34,24 @@ export async function getLogs(params: LogFilterParams) {
     }
 
     if (params.tag && params.tag !== "ALL") {
-      query = query.where("tag", "==", params.tag);
+      query = query.where("tag", "==", params.tag.slice(0, 64));
     }
 
     if (params.userId) {
-      query = query.where("userId", "==", params.userId);
+      query = query.where("userId", "==", params.userId.slice(0, 128));
     }
 
     if (params.appVersion) {
-      query = query.where("appVersion", "==", params.appVersion);
+      query = query.where("appVersion", "==", params.appVersion.slice(0, 32));
     }
 
     if (params.cursor) {
-      const cursorDoc = await db.collection("app_logs").doc(params.cursor).get();
-      if (cursorDoc.exists) {
-        query = query.startAfter(cursorDoc);
+      const safeCursor = sanitizeDocId(params.cursor);
+      if (safeCursor) {
+        const cursorDoc = await db.collection("app_logs").doc(safeCursor).get();
+        if (cursorDoc.exists) {
+          query = query.startAfter(cursorDoc);
+        }
       }
     }
 
@@ -65,7 +69,7 @@ export async function getLogs(params: LogFilterParams) {
 
     // In-memory free text filtering if requested
     if (params.text) {
-      const queryText = params.text.toLowerCase();
+      const queryText = params.text.slice(0, 160).toLowerCase();
       logs = logs.filter(
         (log: any) =>
           log.message?.toLowerCase().includes(queryText) ||

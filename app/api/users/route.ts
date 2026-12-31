@@ -8,8 +8,8 @@ export async function GET(request: NextRequest) {
   if (auth.response) return auth.response;
 
   const { searchParams } = new URL(request.url);
-  const search = searchParams.get("search") || undefined;
-  const cursor = searchParams.get("cursor") || undefined;
+  const search = searchParams.get("search")?.slice(0, 160) || undefined;
+  const cursor = searchParams.get("cursor")?.slice(0, 2048) || undefined;
   const rawLimit = searchParams.get("limit") ? Number(searchParams.get("limit")) : 50;
   const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(1, rawLimit), 200) : 50;
 

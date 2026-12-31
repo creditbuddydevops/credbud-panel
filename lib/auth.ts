@@ -9,6 +9,8 @@ import { deleteCachedByPrefix, getCached, setCached } from "./cache";
 
 const ALLOWED_ROLES: AdminRole[] = ["Owner", "Admin", "Developer", "Support", "Viewer"];
 const SESSION_CACHE_TTL_MS = 15_000;
+const MFA_IDLE_TIMEOUT_MS = 12 * 60 * 60 * 1000; // 12h rolling idle timeout (M-09)
+const MFA_TOUCH_INTERVAL_MS = 15 * 60 * 1000; // throttle Firestore lastUsedAt writes
 
 export interface SessionUser {
   uid: string;
@@ -31,7 +33,8 @@ function normalizeRole(raw: unknown): AdminRole {
   if (typeof raw === "string" && ALLOWED_ROLES.includes(raw as AdminRole)) {
     return raw as AdminRole;
   }
-  return "Admin";
+  // M-01 fix: fail closed to least-privilege Viewer on missing/malformed role claim
+  return "Viewer";
 }
 
 function primaryCacheKey(sessionCookie: string): string {
@@ -140,12 +143,31 @@ async function verifyMfaForPrimary(
     const expiresAtMs = d.expiresAt ? new Date(String(d.expiresAt)).getTime() : 0;
     if (!expiresAtMs || expiresAtMs <= Date.now()) return null;
 
+    // M-09 fix: enforce 12h rolling idle timeout on lastUsedAt
+    const lastUsedRaw = d.lastUsedAt || d.createdAt;
+    const lastUsedMs = lastUsedRaw ? new Date(String(lastUsedRaw)).getTime() : 0;
+    if (lastUsedMs && Date.now() - lastUsedMs > MFA_IDLE_TIMEOUT_MS) {
+      await adminDb().collection("auditor_sessions").doc(sessionId).set(
+        { revoked: true, revokedAt: new Date().toISOString(), revokedReason: "idle_timeout" },
+        { merge: true }
+      ).catch(() => {});
+      return null;
+    }
+
     const storedUaHash = d.userAgentHash ? String(d.userAgentHash) : undefined;
     if (req && storedUaHash) {
       const ua = (req.headers.get("user-agent") || "").slice(0, 240);
       if (storedUaHash !== sha256Hex(ua)) {
         return null;
       }
+    }
+
+    if (!lastUsedMs || Date.now() - lastUsedMs >= MFA_TOUCH_INTERVAL_MS) {
+      void adminDb()
+        .collection("auditor_sessions")
+        .doc(sessionId)
+        .set({ lastUsedAt: new Date().toISOString() }, { merge: true })
+        .catch(() => {});
     }
 
     const verifiedUser: SessionUser = {
